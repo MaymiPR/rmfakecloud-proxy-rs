@@ -116,11 +116,28 @@ ends, and the same change is written through the global `/etc` so the running sy
 1 and 2 (`/` writable, no overlay) one plain write is enough. After an OS update the other A/B slot boots with none of
 these files; `/home` still has everything, and `repair` puts them back.
 
-To prove before anything relies on it, through the lead's test plan only (never install on the tablet on your own):
-the drop-in tmpfs stays mounted and the interface keeps its mods during and after an install; `/` is read-only in
-`/proc/mounts` afterwards; the files are in the lower layer (seen from a private view) and survive a reboot; changing
-the lower layer under a mounted overlay shows no stale or wrong content (the change is written through the overlay as
-well, which copies it up); `repair` after a real OS update restores sync.
+### How the writes persist, and what is proven
+
+- **Across a reboot.** The overlay's upper layer (`/var/volatile/etc`) is a tmpfs, empty at every boot; the lower layer
+  is the root partition's own `/etc`. The lasting copy is written into that lower layer, so after a reboot the overlay
+  shows it. The running copy, written through the overlay, only makes the change visible before that reboot.
+- **After an OS update.** An update writes the new system to the other A/B root partition and boots it; that partition
+  has none of these files. The home partition (`/home`, encrypted, kept by updates) still holds the binary, its config
+  and certificates, so `repair` writes the system files again. Until then the tool does not run (as with the
+  original). Nothing here touches the bootloader, the partitions or the A/B slots.
+- **Proven in CI** (`tests/overlay.sh`, on Ubuntu's kernel, as root, on mounts shaped like the tablet's: a read-only
+  ext4 root on a writable device, an overlay on its `etc` with a tmpfs upper layer, a tmpfs drop-in on top): the change
+  lands in the root's own `etc` and in the running overlay; the drop-in stays mounted with its file; the root stays
+  read-only for everyone else; the change is still there when the overlay is made anew with an empty upper layer.
+- **Read on the tablet, read-only** (Paper Pro Move, OS 3.29.1, kernel 6.12): `/` is `/dev/root` (a plain ext4
+  partition, no dm-verity), read-only both as a mount and as a superblock; `/etc` is the overlay above, with shared
+  propagation; the drop-in tmpfs is on `/etc/systemd/system/xochitl.service.d`; mount namespaces and
+  `/proc/thread-self` exist. The power button is `event0` (`44440000.bbnsm:pwrkey`). `update.conf` has no
+  `RELEASE_VERSION`, so the OS version comes from `IMG_VERSION` in `/etc/os-release`.
+- **Unproven until the lead's test:** that the tablet's kernel lets the root partition become writable in the private
+  namespace (the original installer's own `mount -o remount,rw /` says it does globally); that it becomes read-only
+  again afterwards (a writer elsewhere on the root partition would keep it writable until the next boot; the tool
+  says so); that the files are there after a real reboot; and `repair` after a real OS update.
 
 ### CI and testing
 

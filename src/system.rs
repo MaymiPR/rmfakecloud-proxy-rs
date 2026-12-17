@@ -117,6 +117,7 @@ pub fn with_hosts_block(hosts: &str) -> String {
 }
 
 /// Whether `hosts` has the block.
+#[cfg(test)]
 pub fn has_hosts_block(hosts: &str) -> bool {
     hosts.lines().any(|l| l.trim() == HOSTS_START)
 }

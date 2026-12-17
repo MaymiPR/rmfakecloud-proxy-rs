@@ -14,3 +14,10 @@ All notable changes to this project are documented here. The format follows
 - `install`, `setcloud`, `repair`, `uninstall` (each with `--dry-run`), `status`, `fixsync` and `gencert`. The system
   files are written lastingly without unmounting `/etc`, the interface restarts only when the hosts block or the
   trusted authorities change (`--no-restart` leaves it to the caller), and certificates the original made are kept.
+- Static binaries for the Paper Pro family (`aarch64`) and reMarkable 1 and 2 (`armv7`), with `SHA256SUMS`.
+
+### Known limits
+
+- Tested in CI on mounts shaped like the tablet's, with a full round trip through the proxy; the first test on a
+  tablet (Paper Pro Move, OS 3.29) is next.
+- New certificates are ECDSA P-256; RSA ones the original made are kept and used.

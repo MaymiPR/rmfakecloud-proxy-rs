@@ -4,7 +4,8 @@ Points a reMarkable tablet at your own rmfakecloud server: a local TLS proxy and
 binary for the Paper Pro family and reMarkable 1 and 2. Installs without dropping the xovi mods, restarts the
 interface only when needed, and repairs after an OS update. A Rust rewrite of ddvk/rmfakecloud-proxy.
 
-> **Status: in development.** No release yet. The design is in [CLAUDE.md](CLAUDE.md).
+> **Status: not yet tested on a tablet.** Built and tested in CI; the first test on a Paper Pro Move (OS 3.29) is
+> next. The design is in [CLAUDE.md](CLAUDE.md).
 
 ## What it does
 
@@ -16,15 +17,41 @@ passes every request on to your own server, for example a self-hosted
 ## Install
 
 Releases carry `rmfakecloud-proxy-<version>-aarch64` (Paper Pro family) and `rmfakecloud-proxy-<version>-armv7`
-(reMarkable 1 and 2), with `SHA256SUMS`. On the tablet, as root:
+(reMarkable 1 and 2), with `SHA256SUMS`. Check the download, copy it to the tablet, and install it there as root:
 
 ```sh
-./rmfakecloud-proxy install https://cloud.example.com
+sha256sum -c --ignore-missing SHA256SUMS
+scp rmfakecloud-proxy-<version>-aarch64 root@<tablet>:/tmp/rmfakecloud-proxy
+/tmp/rmfakecloud-proxy install https://cloud.example.com --dry-run   # on the tablet: what would change
+/tmp/rmfakecloud-proxy install https://cloud.example.com
 ```
 
-`--dry-run` shows what would change first. `setcloud <url>` changes the address, `repair` puts the system files back
-after an OS update, `uninstall` points the tablet back at reMarkable's cloud, and `status` prints one line of what is
-in place. The interface restarts only when the names it resolves or the authorities it trusts change.
+`setcloud <url>` changes the address, `repair` puts the system files back after an OS update, `uninstall` points the
+tablet back at reMarkable's cloud, and `status` prints one line of what is in place. The last line of `install`,
+`repair` and `uninstall` is `rmfakecloud-proxy <what> restart=no|needed|done`, for scripts; `--no-restart` leaves
+any restart of the interface to the caller.
+
+## What it changes on the tablet
+
+- `/home/root/rmfakecloud/`: the binary, `proxy.yml`, `version.txt`, and the certificate authority and server
+  certificate (kept when they are there, including ones the original made).
+- `/etc/systemd/system/rmfakecloud-proxy.service` and its enable link, a `# rmfake_start` ... `# rmfake_end` block in
+  `/etc/hosts`, the authority in `/usr/local/share/ca-certificates/ca.crt`, its `/etc/ssl/certs/ca.pem` link, and the
+  authority added to `/etc/ssl/certs/ca-certificates.crt`. These are written so they survive a reboot. On the Paper
+  Pro family, where `/` is read-only and `/etc` is an overlay, they are written into the root partition from a
+  private mount namespace, without unmounting `/etc` (xovi's mounts stay) and without making `/` writable for
+  anything else.
+- The interface restarts only when the hosts block or the trusted authorities changed (a first install). Then every
+  document is first marked as not synced, as the original does, so the change of clouds deletes nothing.
+
+An OS update installs a new root partition without these files: `status` then says `repair=needed`, and `repair`
+writes them again from `/home`.
+
+## Going back to the original
+
+The original's proxy reads the same `-c proxy.yml` file, so putting its binary back at
+`/home/root/rmfakecloud/rmfakecloud-proxy` and restarting `rmfakecloud-proxy` is enough. Do not use `uninstall` for
+that: it removes the whole setup and deletes `/home/root/rmfakecloud`.
 
 ## Credits
 

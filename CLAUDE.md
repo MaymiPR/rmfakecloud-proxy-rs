@@ -18,6 +18,8 @@ scripts/build.sh   the static aarch64 and armv7 binaries into dist/, with SHA256
 - Work on a branch and merge through a pull request with squash auto-merge once Lint and CI pass.
 - Tests run on a computer without a tablet; anything that touches the tablet is behind `cfg(target_os = "linux")`.
 - Nothing is installed on the maintainer's computer to build for the tablet: CI builds the binaries.
+- Before the maintainer tags a release, a pull request renames `## [Unreleased]` in CHANGELOG.md to
+  `## [x.y.z] - YYYY-MM-DD`: the release workflow takes the release notes from that section.
 
 ## Never
 

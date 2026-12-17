@@ -1,0 +1,2 @@
+# LF everywhere, also in a Windows checkout: the shell scripts and YAML run and lint on Linux
+* text=auto eol=lf

@@ -8,4 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- The repository, its checks and its release workflow.
+- The proxy: TLS on `127.0.0.1:443` for the reMarkable cloud's names (HTTP/1.1 and HTTP/2), every request passed on
+  to your server with `Host` set to it, websocket upgrades passed through. It takes the original proxy's flags and
+  `-c` YAML file, so either binary runs the other's unit.
+- `install`, `setcloud`, `repair`, `uninstall` (each with `--dry-run`), `status`, `fixsync` and `gencert`. The system
+  files are written lastingly without unmounting `/etc`, the interface restarts only when the hosts block or the
+  trusted authorities change (`--no-restart` leaves it to the caller), and certificates the original made are kept.

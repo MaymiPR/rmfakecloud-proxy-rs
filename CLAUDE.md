@@ -28,9 +28,15 @@ scripts/build.sh   the static aarch64 and armv7 binaries into dist/, with SHA256
 
 ## Design (for the session that builds it)
 
-Nothing below is built yet on `main`. A first draft of `src/persist.rs` (the lasting writes) and `src/system.rs` (the
-hosts block, the trust bundle, the unit) is on the branch `draft/first-code`: unit-tested on Windows only, never
-compiled for Linux, never run on a tablet. Take what helps; it is not reviewed.
+Built: `src/config.rs` (the original's flags and YAML file, the upstream and path joining), `src/serve.rs` (the
+proxy), `src/certs.rs` (the authority and server certificate), `src/system.rs` (the hosts block, the trust bundle,
+the unit), `src/setup.rs` (the commands), `src/persist.rs` (lasting writes, the same module as xovi-tripletap-rs's).
+Proven in CI: the unit tests (among them a full round trip through the proxy over HTTP/1.1, HTTP/2 and an upgrade),
+and the lasting writes on real mounts shaped like the tablet's (`tests/overlay.sh`, as root). Not yet run on a tablet.
+
+Kept on purpose: rustls with *ring*, whose provider rustls marks deprecated for lacking post-quantum key exchange,
+because aws-lc needs cmake for the cross build (see `serve::provider`). New certificates are ECDSA P-256; any made by
+the original (RSA) are kept and used as they are.
 
 ### What the original does (ddvk/rmfakecloud-proxy v0.0.11, MIT)
 
@@ -94,7 +100,7 @@ One static binary, `rmfakecloud-proxy`, that is both the proxy and its installer
   upstream, rcgen with `ring`. ring's C code is the only C: CI compiles it with Ubuntu's cross gcc
   (`scripts/build.sh`). Verified on Windows: these crates resolve and build for the host with `ring`.
 
-### Lasting writes without `umount -R /etc` (needs proof on the tablet)
+### Lasting writes without `umount -R /etc` (proven in CI on real mounts; not yet on the tablet)
 
 Facts read on a Paper Pro Move, OS 3.29.1: `/` is ext4, read-only; `/etc` is an overlay whose lower directory is the
 root partition's own `/etc` and whose upper is a tmpfs (`/var/volatile/etc`), so anything written through it is gone

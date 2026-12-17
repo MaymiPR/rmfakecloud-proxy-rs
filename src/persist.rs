@@ -25,7 +25,8 @@ pub enum Op<'a> {
     /// The path does not exist.
     Remove { path: &'a str },
     /// The file holds what `edit` makes of its current text (an empty text for a missing file); a result that is
-    /// empty while the file is missing leaves it missing.
+    /// empty while the file is missing leaves it missing. (The same module serves xovi-tripletap-rs, which only puts,
+    /// links and removes files.)
     Edit { path: &'a str, edit: Box<dyn Fn(&str) -> String + Send + Sync + 'a> },
 }
 
@@ -189,23 +190,30 @@ fn unescape(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The mount points at or under `/etc`, deepest first: the ones a private view detaches.
-pub fn over_etc(mounts: &[Mount]) -> Vec<String> {
+/// `root`'s `etc` as a mount point: `/etc` for the tablet's root `/`.
+pub fn etc_of(root: &str) -> String {
+    format!("{}/etc", root.trim_end_matches('/'))
+}
+
+/// The mount points at or under `root`'s `etc`, deepest first: the ones a private view detaches.
+pub fn over_etc(mounts: &[Mount], root: &str) -> Vec<String> {
+    let etc = etc_of(root);
+    let under = format!("{etc}/");
     let mut points: Vec<String> =
-        mounts.iter().filter(|m| m.point == "/etc" || m.point.starts_with("/etc/")).map(|m| m.point.clone()).collect();
+        mounts.iter().filter(|m| m.point == etc || m.point.starts_with(&under)).map(|m| m.point.clone()).collect();
     points.sort_by(|a, b| b.len().cmp(&a.len()).then(b.cmp(a)));
     points.dedup();
     points
 }
 
-/// Whether the root mount is read-only: the last mount of `/` wins.
-pub fn root_read_only(mounts: &[Mount]) -> bool {
-    mounts.iter().rev().find(|m| m.point == "/").map(|m| m.read_only).unwrap_or(false)
+/// Whether the mount at `root` is read-only: the last mount there wins.
+pub fn root_read_only(mounts: &[Mount], root: &str) -> bool {
+    mounts.iter().rev().find(|m| m.point == root).map(|m| m.read_only).unwrap_or(false)
 }
 
-/// Whether a lasting change needs the private view: something is mounted on `/etc`, or the root is read-only.
-pub fn needs_private_view(mounts: &[Mount]) -> bool {
-    !over_etc(mounts).is_empty() || root_read_only(mounts)
+/// Whether a lasting change needs the private view: something is mounted on `etc`, or the root is read-only.
+pub fn needs_private_view(mounts: &[Mount], root: &str) -> bool {
+    !over_etc(mounts, root).is_empty() || root_read_only(mounts, root)
 }
 
 /// Whether a path lives under `/etc`, where the running system reads its own (overlay) copy.
@@ -230,17 +238,23 @@ impl Outcome {
 /// false).
 #[cfg(target_os = "linux")]
 pub fn change(ops: &[Op], write: bool) -> io::Result<Outcome> {
+    change_at("/", ops, write)
+}
+
+/// [`change`] for a system whose root is the mount point `root` (`/` on the tablet; a test mount in the tests).
+#[cfg(target_os = "linux")]
+pub fn change_at(root: &str, ops: &[Op], write: bool) -> io::Result<Outcome> {
+    let base = Path::new(root);
     let info = fs::read_to_string("/proc/self/mountinfo")?;
-    if !needs_private_view(&mounts(&info)) {
-        let changed = apply(Path::new("/"), ops, write)?;
+    if !needs_private_view(&mounts(&info), root) {
+        let changed = apply(base, ops, write)?;
         return Ok(Outcome { lasting: changed.clone(), running: changed });
     }
-    let lasting = private::in_private_view(write, || apply(Path::new("/"), ops, write))??;
-    // the running system reads /etc through its overlay; elsewhere (/usr, /home) it reads the same files
-    let etc: Vec<&Op> = ops.iter().filter(|op| in_etc(op.path())).collect();
+    let lasting = private::in_private_view(root, write, || apply(base, ops, write))??;
+    // the running system reads etc through its overlay; elsewhere (usr, home) it reads the same files
     let mut running = Vec::new();
-    for op in etc {
-        running.extend(apply(Path::new("/"), std::slice::from_ref(op), write)?);
+    for op in ops.iter().filter(|op| in_etc(op.path())) {
+        running.extend(apply(base, std::slice::from_ref(op), write)?);
     }
     for path in &lasting {
         if !in_etc(path) && !running.contains(path) {
@@ -272,24 +286,24 @@ mod private {
 
     /// Runs `f` on a thread of its own, in a private mount namespace where nothing is mounted on `/etc` and, when
     /// `writable`, the root partition is writable; the partition is read-only again afterwards when it was before.
-    pub fn in_private_view<R: Send>(writable: bool, f: impl FnOnce() -> R + Send) -> io::Result<R> {
-        std::thread::scope(|s| s.spawn(move || -> io::Result<R> { inside(writable, f) }).join())
+    pub fn in_private_view<R: Send>(root: &str, writable: bool, f: impl FnOnce() -> R + Send) -> io::Result<R> {
+        std::thread::scope(|s| s.spawn(move || -> io::Result<R> { inside(root, writable, f) }).join())
             .map_err(|_| io::Error::other("the private view's thread panicked"))?
     }
 
-    fn inside<R>(writable: bool, f: impl FnOnce() -> R) -> io::Result<R> {
+    fn inside<R>(root_point: &str, writable: bool, f: impl FnOnce() -> R) -> io::Result<R> {
         // SAFETY: plain system calls on this thread with valid C strings; the namespace ends with the thread
         unsafe {
             check(libc::unshare(libc::CLONE_NEWNS | libc::CLONE_FS), "unshare the mount namespace")?;
-            let root = c("/");
+            let slash = c("/");
             check(
-                libc::mount(ptr::null(), root.as_ptr(), ptr::null(), libc::MS_REC | libc::MS_PRIVATE, ptr::null()),
+                libc::mount(ptr::null(), slash.as_ptr(), ptr::null(), libc::MS_REC | libc::MS_PRIVATE, ptr::null()),
                 "make the private view's mounts private",
             )?;
             // a mount can hide another at the same point, so this goes on until none is left
             for _ in 0..16 {
                 let info = std::fs::read_to_string("/proc/thread-self/mountinfo")?;
-                let points = over_etc(&mounts(&info));
+                let points = over_etc(&mounts(&info), root_point);
                 if points.is_empty() {
                     break;
                 }
@@ -299,7 +313,8 @@ mod private {
                 }
             }
             let info = std::fs::read_to_string("/proc/thread-self/mountinfo")?;
-            let was_read_only = root_read_only(&mounts(&info));
+            let was_read_only = root_read_only(&mounts(&info), root_point);
+            let root = c(root_point);
             if writable && was_read_only {
                 check(
                     libc::mount(ptr::null(), root.as_ptr(), ptr::null(), libc::MS_REMOUNT, ptr::null()),
@@ -342,12 +357,15 @@ mod tests {
     #[test]
     fn reads_the_mounts_of_a_paper_pro_and_of_a_remarkable_2() {
         let pro = mounts(PRO);
-        assert!(root_read_only(&pro));
-        assert_eq!(over_etc(&pro), ["/etc/systemd/system/xochitl.service.d", "/etc/dropbear", "/etc"]);
-        assert!(needs_private_view(&pro));
+        assert!(root_read_only(&pro, "/"));
+        assert_eq!(over_etc(&pro, "/"), ["/etc/systemd/system/xochitl.service.d", "/etc/dropbear", "/etc"]);
+        assert!(needs_private_view(&pro, "/"));
+        assert!(!needs_private_view(&pro, "/home"));
+        assert_eq!(etc_of("/"), "/etc");
+        assert_eq!(etc_of("/tmp/r/"), "/tmp/r/etc");
         assert_eq!(pro.last().unwrap().point, "/my dir");
         let rm2 = mounts(RM2);
-        assert!(!root_read_only(&rm2) && over_etc(&rm2).is_empty() && !needs_private_view(&rm2));
+        assert!(!root_read_only(&rm2, "/") && over_etc(&rm2, "/").is_empty() && !needs_private_view(&rm2, "/"));
         assert!(in_etc("/etc/hosts") && in_etc("/etc") && !in_etc("/etcetera") && !in_etc("/usr/local/x"));
     }
 
@@ -403,5 +421,28 @@ mod tests {
         assert!(apply(&root, &ops, true).unwrap().is_empty());
         let other = [Op::Put { path: "/bin/tool", data: b"#!/bin/sh\n".to_vec(), mode: 0o700 }];
         assert_eq!(apply(&root, &other, true).unwrap(), ["/bin/tool"]);
+    }
+
+    /// The private view on real mounts shaped like the tablet's; `tests/overlay.sh` makes them (as root) and checks
+    /// from outside what this cannot see from inside.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and the mounts tests/overlay.sh makes"]
+    fn lasting_and_running_writes_on_a_real_overlay() {
+        let root = std::env::var("PERSIST_TEST_ROOT").expect("run through tests/overlay.sh");
+        let ops = vec![
+            Op::Put { path: "/etc/systemd/system/t.service", data: b"[Unit]\n".to_vec(), mode: 0o644 },
+            Op::Link { path: "/etc/systemd/system/multi-user.target.wants/t.service", target: "/etc/systemd/system/t.service" },
+            Op::Edit { path: "/etc/hosts", edit: Box::new(|old: &str| format!("{old}127.0.0.1 t.example\n")) },
+            Op::Remove { path: "/etc/gone" },
+            Op::Put { path: "/usr/local/t.crt", data: b"t\n".to_vec(), mode: 0o644 },
+        ];
+        let planned = change_at(&root, &ops, false).unwrap();
+        assert_eq!(planned.lasting.len(), 5, "{planned:?}");
+        let out = change_at(&root, &ops, true).unwrap();
+        assert_eq!(out.lasting.len(), 5, "{out:?}");
+        assert_eq!(out.running.len(), 5, "{out:?}");
+        let again = change_at(&root, &ops[..2], false).unwrap();
+        assert!(!again.changed(), "{again:?}");
     }
 }

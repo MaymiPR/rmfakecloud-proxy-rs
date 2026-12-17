@@ -22,8 +22,9 @@ Releases carry `rmfakecloud-proxy-<version>-aarch64` (Paper Pro family) and `rmf
 ./rmfakecloud-proxy install https://cloud.example.com
 ```
 
-`--dry-run` shows what would change first. `uninstall`, `repair` (after an OS update) and `status` are the other
-commands.
+`--dry-run` shows what would change first. `setcloud <url>` changes the address, `repair` puts the system files back
+after an OS update, `uninstall` points the tablet back at reMarkable's cloud, and `status` prints one line of what is
+in place. The interface restarts only when the names it resolves or the authorities it trusts change.
 
 ## Credits
 

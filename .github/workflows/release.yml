@@ -1,0 +1,92 @@
+# Build and release: builds the static binaries for the tablets and their SHA256SUMS, and publishes them as the
+# GitHub release of the tag.
+# Trigger: a pushed tag that is a bare version (for example 1.2.3), and by hand (builds, keeps the files as the run's
+# artifacts, publishes nothing).
+# Runners: ubuntu-24.04.
+# Does not: publish a tag that differs from the version in Cargo.toml, cancel a running release, or use a secret other
+# than the run's own token.
+name: Build and release
+
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: -D warnings
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The tag is the version
+        if: github.event_name == 'push'
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME is not the version in Cargo.toml ($version)"; exit 1
+          fi
+
+      - name: Rust stable with the musl targets, and the cross compilers
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
+
+      - name: Build and check
+        run: scripts/build.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: release
+          path: dist/
+          retention-days: 30
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: release
+          path: dist
+
+      - name: Release notes from CHANGELOG.md, and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the section of this version: from its heading to the next one
+          awk -v v="$GITHUB_REF_NAME" '/^## /{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md --verify-tag dist/*

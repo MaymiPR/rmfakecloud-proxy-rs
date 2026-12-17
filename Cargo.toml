@@ -1,0 +1,18 @@
+[package]
+name = "rmfakecloud-proxy"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+description = "Points a reMarkable tablet at your own rmfakecloud server: a local TLS proxy and its installer"
+repository = "https://github.com/MaymiPR/rmfakecloud-proxy-rs"
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

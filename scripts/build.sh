@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds the static binaries for the tablets into dist/: aarch64 (Paper Pro family) and armv7 (reMarkable 1 and 2),
 # both musl, each checked to be statically linked, with SHA256SUMS. CI and the release workflow run it. Needs the
-# two rustup targets and Ubuntu's cross compilers gcc-aarch64-linux-gnu and gcc-arm-linux-gnueabihf (for any C code a
-# dependency builds, and as the linker); it installs nothing.
+# two rustup targets and Ubuntu's cross compilers gcc-aarch64-linux-gnu and gcc-arm-linux-gnueabihf with their C
+# headers (libc6-dev-arm64-cross, libc6-dev-armhf-cross), for any C code a dependency builds and as the linker; it
+# installs nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 name=$(sed -n 's/^name = "\(.*\)"$/\1/p' Cargo.toml | head -n1)

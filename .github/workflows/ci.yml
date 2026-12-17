@@ -1,4 +1,5 @@
-# CI: proves the code. Clippy with zero warnings and the unit tests on the runner (no tablet needed), then the static
+# CI: proves the code. Clippy with zero warnings, the unit tests on the runner (no tablet needed) and the lasting
+# writes on real mounts shaped like the tablet's (tests/overlay.sh, with sudo), then the static
 # binaries for the tablets: aarch64 (Paper Pro family) and armv7 (reMarkable 1 and 2), both musl, each checked to be
 # statically linked, and kept as the run's artifacts.
 # Trigger: pull requests, and by hand. On a pull request that changes only documents the build jobs skip themselves,
@@ -82,6 +83,12 @@ jobs:
       - name: Unit tests
         run: cargo test --locked
 
+      # the lasting writes on real mounts shaped like the tablet's (an overlay on a read-only root), as root
+      - name: Lasting writes on a real overlay
+        run: |
+          bin=$(cargo test --locked --no-run --message-format=json | jq -r 'select(.executable != null and .profile.test) | .executable')
+          sudo tests/overlay.sh "$bin"
+
   build:
     name: Static binaries
     needs: changes
@@ -98,7 +105,8 @@ jobs:
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
+          sudo apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf \
+            libc6-dev-arm64-cross libc6-dev-armhf-cross
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:

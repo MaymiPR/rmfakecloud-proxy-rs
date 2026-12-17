@@ -65,4 +65,4 @@ jobs:
           ./actionlint -color
 
       - name: Shell scripts
-        run: shellcheck scripts/*.sh
+        run: shellcheck scripts/*.sh tests/*.sh

@@ -1,8 +1,9 @@
-# CI: proves the code. Clippy with zero warnings, the unit tests on the runner (no tablet needed) and the lasting
+# CI: proves the code. The dependencies against the advisory database and the licence list (deny.toml), clippy with
+# zero warnings, the unit tests on the runner (no tablet needed) and the lasting
 # writes on real mounts shaped like the tablet's (tests/overlay.sh, with sudo), then the static
 # binaries for the tablets: aarch64 (Paper Pro family) and armv7 (reMarkable 1 and 2), both musl, each checked to be
 # statically linked, and kept as the run's artifacts.
-# Trigger: pull requests, and by hand. On a pull request that changes only documents the build jobs skip themselves,
+# Trigger: pull requests, once a week (for advisories published since the last change), and by hand. On a pull request that changes only documents the build jobs skip themselves,
 # so they can be required checks.
 # Runners: ubuntu-24.04. The cross C compilers come from Ubuntu's own packages (for C code a dependency may build).
 # Does not: publish anything (release.yml does, on a version tag), or lint documents (lint.yml does).
@@ -10,6 +11,8 @@ name: CI
 
 on:
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 concurrency:
@@ -53,6 +56,34 @@ jobs:
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "code=$code"
+
+  deny:
+    name: Dependencies
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DENY: 0.22.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-${{ env.DENY }}
+
+      # built from crates.io at a fixed version with its own lockfile; the cache above keeps the built program
+      - name: cargo-deny
+        run: command -v cargo-deny || cargo install --locked "cargo-deny@$DENY"
+
+      - name: Advisories, licences, bans and sources
+        run: cargo deny check
 
   test:
     name: Lint and unit tests

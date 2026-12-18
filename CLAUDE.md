@@ -34,7 +34,8 @@ Built: `src/config.rs` (the original's flags and YAML file, the upstream and pat
 proxy), `src/certs.rs` (the authority and server certificate), `src/system.rs` (the hosts block, the trust bundle,
 the unit), `src/setup.rs` (the commands), `src/persist.rs` (lasting writes, the same module as xovi-tripletap-rs's).
 Proven in CI: the unit tests (among them a full round trip through the proxy over HTTP/1.1, HTTP/2 and an upgrade),
-and the lasting writes on real mounts shaped like the tablet's (`tests/overlay.sh`, as root). Not yet run on a tablet.
+and the lasting writes on real mounts shaped like the tablet's (`tests/overlay.sh`, as root). Run on a Paper Pro
+Move (OS 3.29.1) on 2026-12-18: install over the Go proxy, sync both ways, a reboot.
 
 Kept on purpose: rustls with *ring*, whose provider rustls marks deprecated for lacking post-quantum key exchange,
 because aws-lc needs cmake for the cross build (see `serve::provider`).
@@ -117,7 +118,7 @@ One static binary, `rmfakecloud-proxy`, that is both the proxy and its installer
   upstream, rcgen with `ring`. ring's C code is the only C: CI compiles it with Ubuntu's cross gcc
   (`scripts/build.sh`). Verified on Windows: these crates resolve and build for the host with `ring`.
 
-### Lasting writes without `umount -R /etc` (proven in CI on real mounts; not yet on the tablet)
+### Lasting writes without `umount -R /etc` (proven in CI on real mounts and on a Paper Pro Move)
 
 Facts read on a Paper Pro Move, OS 3.29.1: `/` is ext4, read-only; `/etc` is an overlay whose lower directory is the
 root partition's own `/etc` and whose upper is a tmpfs (`/var/volatile/etc`), so anything written through it is gone
@@ -151,10 +152,12 @@ these files; `/home` still has everything, and `repair` puts them back.
   propagation; the drop-in tmpfs is on `/etc/systemd/system/xochitl.service.d`; mount namespaces and
   `/proc/thread-self` exist. The power button is `event0` (`44440000.bbnsm:pwrkey`). `update.conf` has no
   `RELEASE_VERSION`, so the OS version comes from `IMG_VERSION` in `/etc/os-release`.
-- **Unproven until the lead's test:** that the tablet's kernel lets the root partition become writable in the private
-  namespace (the original installer's own `mount -o remount,rw /` says it does globally); that it becomes read-only
-  again afterwards (a writer elsewhere on the root partition would keep it writable until the next boot; the tool
-  says so); that the files are there after a real reboot; and `repair` after a real OS update.
+- **Proven on the tablet** (Paper Pro Move, OS 3.29.1, 2026-12-18): the root partition becomes writable in the
+  private namespace, the files land in both layers, and they are there after a real reboot. That build could not make
+  the partition itself read-only again ("Resource busy": the running `/etc` overlay still held the files it had
+  replaced); `/` stayed read-only for every program and was read-only after the reboot. Since then the tool drops
+  those cached entries and tries again (`persist::read_only_again`); CI reproduces the refusal and checks the
+  partition's own flag (`tests/overlay.sh`). Unproven: that retry on the tablet, and `repair` after a real OS update.
 
 ### CI and testing
 

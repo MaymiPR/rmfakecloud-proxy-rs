@@ -160,7 +160,10 @@ pub async fn serve(
             let tls = match acceptor.accept(tcp).await {
                 Ok(t) => t,
                 Err(e) => {
-                    eprintln!("{peer}: TLS: {e}");
+                    eprintln!(
+                        "{}",
+                        tls_failure_line(&peer.to_string(), &e.to_string(), under_journal())
+                    );
                     return;
                 }
             };
@@ -320,6 +323,24 @@ pub async fn forward(
     Response::from_parts(parts, body.boxed())
 }
 
+/// Whether stderr goes to systemd's journal, which reads a `<n>` prefix as the line's priority.
+fn under_journal() -> bool {
+    std::env::var_os("JOURNAL_STREAM").is_some()
+}
+
+/// The log line for a failed handshake. A client on the tablet that refuses the certificate (it sends an alert,
+/// often `BadCertificate`: a program with its own trust store) is ordinary background, so under the journal that
+/// line is marked debug (`<7>`), out of `journalctl -p info`; any other failure keeps the default priority.
+fn tls_failure_line(peer: &str, error: &str, journal: bool) -> String {
+    let refused_by_client = error.contains("received fatal alert");
+    let prefix = if journal && refused_by_client {
+        "<7>"
+    } else {
+        ""
+    };
+    format!("{prefix}{peer}: TLS: {error}")
+}
+
 /// Runs the proxy as configured until SIGTERM or SIGINT.
 pub fn run(cfg: Config) -> Result<(), String> {
     let upstream = crate::config::running_upstream(&cfg)?;
@@ -375,6 +396,23 @@ async fn stop_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_refusing_the_certificate_is_logged_as_debug() {
+        let alert = "received fatal alert: BadCertificate";
+        assert_eq!(
+            tls_failure_line("127.0.0.1:5", alert, true),
+            format!("<7>127.0.0.1:5: TLS: {alert}")
+        );
+        assert_eq!(
+            tls_failure_line("127.0.0.1:5", alert, false),
+            format!("127.0.0.1:5: TLS: {alert}")
+        );
+        assert_eq!(
+            tls_failure_line("127.0.0.1:5", "peer is incompatible", true),
+            "127.0.0.1:5: TLS: peer is incompatible"
+        );
+    }
     use crate::certs;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

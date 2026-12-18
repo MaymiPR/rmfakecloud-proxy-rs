@@ -41,7 +41,9 @@ mount -t tmpfs tmpfs "$root/etc/systemd/system/xochitl.service.d"
 echo '[Service]' > "$root/etc/systemd/system/xochitl.service.d/00-xovi.conf"
 
 # nothing reads etc through the overlay before the test writes, as on a first install
-PERSIST_TEST_ROOT=$root "$bin" --ignored --exact persist::tests::lasting_and_running_writes_on_a_real_overlay --test-threads=1
+PERSIST_TEST_ROOT=$root "$bin" --ignored --exact persist::tests::lasting_and_running_writes_on_a_real_overlay --test-threads=1 --nocapture 2>&1 | tee "$work/test.out"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail "the test failed"
+grep -q 'read-only again' "$work/test.out" && fail "the tool could not make the root partition read-only again"
 
 # the running system: the overlay shows the change, the drop-in is still mounted, the root is still read-only
 grep -q '127.0.0.1 t.example' "$root/etc/hosts" || fail "the running hosts file lacks the change"
@@ -52,6 +54,9 @@ mountpoint -q "$root/etc/systemd/system/xochitl.service.d" || fail "the drop-in 
 options=$(findmnt -n -o OPTIONS "$root")
 case $options in ro,* | ro) ;; *) fail "the root is no longer read-only: $options" ;; esac
 touch "$root/usr/x" 2>/dev/null && fail "the root takes writes from outside"
+# the partition itself (its superblock), not only this mount: the private view must have closed cleanly
+super=$(findmnt -n -o FS-OPTIONS "$root")
+case $super in ro,* | ro) ;; *) fail "the root partition is still writable underneath: $super" ;; esac
 # the root partition's own etc (seen through a plain bind of the root, which carries no overlay)
 mount --bind "$root" "$work/view"
 grep -q '127.0.0.1 t.example' "$work/view/etc/hosts" || fail "the root's own hosts file lacks the change"

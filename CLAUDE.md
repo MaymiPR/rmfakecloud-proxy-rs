@@ -45,7 +45,10 @@ lives only in memory while the server certificate is signed, is never written, a
 is removed by `install`, `repair` and `gencert`. Certificates last 825 days and are made anew (ECDSA P-256) when the
 kept ones lack the constraints (the original's RSA ones do), end within 60 days, or the key does not match the
 bundle; `status` says `certs=renew` then. The proxy's upstream trust store leaves out the certificates it shows
-itself. `install` and `setcloud` refuse `http://` unless `--allow-http`, and the proxy warns when it runs with one.
+itself. `install`, `setcloud` and `repair` (also for the address it takes from a unit the original wrote) refuse
+`http://` unless `--allow-http`, which `proxy.yml` records as `allow_http: true` (the original ignores the key); the
+proxy itself refuses an `http://` upstream that neither the file nor `-allow-http` allows
+(`config::running_upstream`), and warns when one is allowed.
 The restart decision reads the hosts file and trust bundle through the overlay before the lasting write
 (`persist::change_at`), and counts a lasting change too. An interface restart ends with the interface running
 whatever failed (`restart_interface_with`); `fixsync` goes past a file it cannot change and writes each through a

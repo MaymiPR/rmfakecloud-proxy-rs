@@ -8,8 +8,8 @@
 
 use crate::system::HOSTS;
 use rcgen::{
-    BasicConstraints, CertificateParams, CidrSubnet, DnType, ExtendedKeyUsagePurpose, GeneralSubtree, IsCa, Issuer,
-    KeyPair, KeyUsagePurpose, NameConstraints,
+    BasicConstraints, CertificateParams, CidrSubnet, DnType, ExtendedKeyUsagePurpose,
+    GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints,
 };
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
@@ -46,12 +46,20 @@ fn make(now: OffsetDateTime) -> Result<(Material, Issuer<'static, KeyPair>), Str
     }
     let ca_key = KeyPair::generate().map_err(e("the authority's key"))?;
     let mut ca = CertificateParams::new(Vec::<String>::new()).map_err(e("the authority"))?;
-    ca.distinguished_name.push(DnType::CommonName, "rmfakecloud");
+    ca.distinguished_name
+        .push(DnType::CommonName, "rmfakecloud");
     ca.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
-    ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign, KeyUsagePurpose::DigitalSignature];
+    ca.key_usages = vec![
+        KeyUsagePurpose::KeyCertSign,
+        KeyUsagePurpose::CrlSign,
+        KeyUsagePurpose::DigitalSignature,
+    ];
     // the cloud's names only, and no address at all
     ca.name_constraints = Some(NameConstraints {
-        permitted_subtrees: HOSTS.iter().map(|h| GeneralSubtree::DnsName(h.to_string())).collect(),
+        permitted_subtrees: HOSTS
+            .iter()
+            .map(|h| GeneralSubtree::DnsName(h.to_string()))
+            .collect(),
         excluded_subtrees: vec![
             GeneralSubtree::IpAddress(CidrSubnet::V4([0; 4], [0; 4])),
             GeneralSubtree::IpAddress(CidrSubnet::V6([0; 16], [0; 16])),
@@ -64,15 +72,28 @@ fn make(now: OffsetDateTime) -> Result<(Material, Issuer<'static, KeyPair>), Str
     let key = KeyPair::generate().map_err(e("the proxy's key"))?;
     let names: Vec<String> = HOSTS.iter().map(|n| n.to_string()).collect();
     let mut leaf = CertificateParams::new(names).map_err(e("the proxy's certificate"))?;
-    leaf.distinguished_name.push(DnType::CommonName, "my.remarkable.com");
+    leaf.distinguished_name
+        .push(DnType::CommonName, "my.remarkable.com");
     leaf.is_ca = IsCa::ExplicitNoCa;
-    leaf.key_usages = vec![KeyUsagePurpose::DigitalSignature, KeyUsagePurpose::KeyEncipherment];
+    leaf.key_usages = vec![
+        KeyUsagePurpose::DigitalSignature,
+        KeyUsagePurpose::KeyEncipherment,
+    ];
     leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     leaf.not_before = now - Duration::days(1);
     leaf.not_after = now + Duration::days(VALID_DAYS);
     let issuer = Issuer::new(ca, ca_key);
-    let cert = leaf.signed_by(&key, &issuer).map_err(e("the proxy's certificate"))?;
-    Ok((Material { ca_cert: ca_cert.pem(), key: key.serialize_pem(), cert: cert.pem() }, issuer))
+    let cert = leaf
+        .signed_by(&key, &issuer)
+        .map_err(e("the proxy's certificate"))?;
+    Ok((
+        Material {
+            ca_cert: ca_cert.pem(),
+            key: key.serialize_pem(),
+            cert: cert.pem(),
+        },
+        issuer,
+    ))
 }
 
 /// What the checks need to know of a certificate.
@@ -93,7 +114,10 @@ fn der(b: &[u8]) -> Option<(u8, &[u8], &[u8])> {
         if n == 0 || n > 4 || rest.len() < n {
             return None;
         }
-        (rest[..n].iter().fold(0usize, |a, &x| (a << 8) | x as usize), &rest[n..])
+        (
+            rest[..n].iter().fold(0usize, |a, &x| (a << 8) | x as usize),
+            &rest[n..],
+        )
     };
     (rest.len() >= len).then(|| (tag, &rest[..len], &rest[len..]))
 }
@@ -113,7 +137,8 @@ fn time_of(tag: u8, b: &[u8]) -> Option<OffsetDateTime> {
         return None;
     }
     let n = |i: usize| rest[i..i + 2].parse::<u8>().ok();
-    let date = time::Date::from_calendar_date(year, time::Month::try_from(n(0)?).ok()?, n(2)?).ok()?;
+    let date =
+        time::Date::from_calendar_date(year, time::Month::try_from(n(0)?).ok()?, n(2)?).ok()?;
     let at = time::Time::from_hms(n(4)?, n(6)?, n(8)?).ok()?;
     Some(time::PrimitiveDateTime::new(date, at).assume_utc())
 }
@@ -145,19 +170,33 @@ pub fn facts(cert: &[u8]) -> Option<Facts> {
             }
         }
     }
-    Some(Facts { not_after, name_constraints })
+    Some(Facts {
+        not_after,
+        name_constraints,
+    })
 }
 
 /// Whether certificates kept from before can stay at `now`: the authority carries name constraints, the bundle holds
 /// a server certificate and that authority, and neither ends within [`RENEW_DAYS`]. Certificates the original
 /// installer made (no constraints) are made anew.
 pub fn still_good(ca_pem: &str, bundle_pem: &str, now: OffsetDateTime) -> bool {
-    let Ok(ca) = CertificateDer::from_pem_slice(ca_pem.as_bytes()) else { return false };
-    let bundle: Vec<CertificateDer> = CertificateDer::pem_slice_iter(bundle_pem.as_bytes()).flatten().collect();
-    let (Some(leaf), Some(ca_facts)) = (bundle.first(), facts(&ca)) else { return false };
-    let Some(leaf_facts) = facts(leaf) else { return false };
+    let Ok(ca) = CertificateDer::from_pem_slice(ca_pem.as_bytes()) else {
+        return false;
+    };
+    let bundle: Vec<CertificateDer> = CertificateDer::pem_slice_iter(bundle_pem.as_bytes())
+        .flatten()
+        .collect();
+    let (Some(leaf), Some(ca_facts)) = (bundle.first(), facts(&ca)) else {
+        return false;
+    };
+    let Some(leaf_facts) = facts(leaf) else {
+        return false;
+    };
     let limit = now + Duration::days(RENEW_DAYS);
-    ca_facts.name_constraints && bundle.contains(&ca) && ca_facts.not_after > limit && leaf_facts.not_after > limit
+    ca_facts.name_constraints
+        && bundle.contains(&ca)
+        && ca_facts.not_after > limit
+        && leaf_facts.not_after > limit
 }
 
 #[cfg(test)]
@@ -168,8 +207,15 @@ mod tests {
 
     fn verifier(ca: &str) -> std::sync::Arc<rustls::client::WebPkiServerVerifier> {
         let mut roots = rustls::RootCertStore::empty();
-        roots.add(CertificateDer::from_pem_slice(ca.as_bytes()).unwrap()).unwrap();
-        rustls::client::WebPkiServerVerifier::builder_with_provider(roots.into(), crate::serve::provider()).build().unwrap()
+        roots
+            .add(CertificateDer::from_pem_slice(ca.as_bytes()).unwrap())
+            .unwrap();
+        rustls::client::WebPkiServerVerifier::builder_with_provider(
+            roots.into(),
+            crate::serve::provider(),
+        )
+        .build()
+        .unwrap()
     }
 
     fn at(now: OffsetDateTime) -> UnixTime {
@@ -184,19 +230,30 @@ mod tests {
         let v = verifier(&m.ca_cert);
         for host in HOSTS {
             let name = ServerName::try_from(host.to_string()).unwrap();
-            v.verify_server_cert(&leaf, &[], &name, &[], at(now)).unwrap_or_else(|e| panic!("{host}: {e}"));
+            v.verify_server_cert(&leaf, &[], &name, &[], at(now))
+                .unwrap_or_else(|e| panic!("{host}: {e}"));
         }
         let other = ServerName::try_from("cloud.example.com").unwrap();
-        assert!(v.verify_server_cert(&leaf, &[], &other, &[], at(now)).is_err());
+        assert!(v
+            .verify_server_cert(&leaf, &[], &other, &[], at(now))
+            .is_err());
         // the key and the bundle load as the proxy loads them
         PrivateKeyDer::from_pem_slice(m.key.as_bytes()).unwrap();
-        assert_eq!(CertificateDer::pem_slice_iter(m.bundle().as_bytes()).count(), 2);
-        let chain: Vec<_> = CertificateDer::pem_slice_iter(m.bundle().as_bytes()).map(|c| c.unwrap()).collect();
+        assert_eq!(
+            CertificateDer::pem_slice_iter(m.bundle().as_bytes()).count(),
+            2
+        );
+        let chain: Vec<_> = CertificateDer::pem_slice_iter(m.bundle().as_bytes())
+            .map(|c| c.unwrap())
+            .collect();
         rustls::ServerConfig::builder_with_provider(crate::serve::provider())
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()
-            .with_single_cert(chain, PrivateKeyDer::from_pem_slice(m.key.as_bytes()).unwrap())
+            .with_single_cert(
+                chain,
+                PrivateKeyDer::from_pem_slice(m.key.as_bytes()).unwrap(),
+            )
             .unwrap();
     }
 
@@ -212,7 +269,13 @@ mod tests {
         for (names, ask) in [
             (vec!["cloud.example.com".to_string()], "cloud.example.com"),
             (vec!["*.example.com".to_string()], "www.example.com"),
-            (vec!["cloud.example.com".to_string(), "my.remarkable.com".to_string()], "my.remarkable.com"),
+            (
+                vec![
+                    "cloud.example.com".to_string(),
+                    "my.remarkable.com".to_string(),
+                ],
+                "my.remarkable.com",
+            ),
         ] {
             let key = KeyPair::generate().unwrap();
             let mut p = CertificateParams::new(names.clone()).unwrap();
@@ -220,7 +283,11 @@ mod tests {
             p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
             let other = p.signed_by(&key, &issuer).unwrap();
             let name = ServerName::try_from(ask.to_string()).unwrap();
-            assert!(v.verify_server_cert(other.der(), &[], &name, &[], at(now)).is_err(), "{names:?} verified");
+            assert!(
+                v.verify_server_cert(other.der(), &[], &name, &[], at(now))
+                    .is_err(),
+                "{names:?} verified"
+            );
         }
     }
 
@@ -231,10 +298,17 @@ mod tests {
         let ca = CertificateDer::from_pem_slice(m.ca_cert.as_bytes()).unwrap();
         let f = facts(&ca).unwrap();
         assert!(f.name_constraints);
-        assert!((f.not_after - (now + Duration::days(VALID_DAYS))).abs() < Duration::seconds(2), "{f:?}");
+        assert!(
+            (f.not_after - (now + Duration::days(VALID_DAYS))).abs() < Duration::seconds(2),
+            "{f:?}"
+        );
         assert!(still_good(&m.ca_cert, &m.bundle(), now));
         // close to the end
-        assert!(!still_good(&m.ca_cert, &m.bundle(), now + Duration::days(VALID_DAYS - RENEW_DAYS + 1)));
+        assert!(!still_good(
+            &m.ca_cert,
+            &m.bundle(),
+            now + Duration::days(VALID_DAYS - RENEW_DAYS + 1)
+        ));
         // a bundle of another authority, an empty or broken one
         let other = generate(now).unwrap();
         assert!(!still_good(&m.ca_cert, &other.bundle(), now));
@@ -255,7 +329,10 @@ mod tests {
     fn times_in_both_forms() {
         assert_eq!(time_of(0x17, b"491231235959Z").unwrap().year(), 2049);
         assert_eq!(time_of(0x17, b"500101000000Z").unwrap().year(), 1950);
-        assert_eq!(time_of(0x18, b"21000301120000Z").unwrap().month(), time::Month::March);
+        assert_eq!(
+            time_of(0x18, b"21000301120000Z").unwrap().month(),
+            time::Month::March
+        );
         assert!(time_of(0x17, b"4912312359Z").is_none());
         assert!(time_of(0x18, b"2100030112000aZ").is_none());
         assert!(facts(b"\x30\x03\x02\x01").is_none());

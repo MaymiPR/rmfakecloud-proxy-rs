@@ -32,7 +32,9 @@ scp rmfakecloud-proxy-<version>-aarch64 root@<tablet>:/tmp/rmfakecloud-proxy
 tablet back at reMarkable's cloud, and `status` prints one line of what is in place. The last line of `install`,
 `repair` and `uninstall` is `rmfakecloud-proxy <what> restart=no|needed|done`, for scripts; `--no-restart` leaves
 any restart of the interface to the caller. The address must be `https://`: `--allow-http` takes `http://`, which
-sends the device token and every document across the network unencrypted.
+sends the device token and every document across the network unencrypted. `proxy.yml` then records that choice
+(`allow_http: true`); the proxy refuses to run with an `http://` address that was not allowed this way, and `repair`
+refuses to carry one over, each with the command to run.
 
 ## What it changes on the tablet
 

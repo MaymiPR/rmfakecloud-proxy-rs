@@ -183,7 +183,9 @@ pub fn without_ca(bundle: &str, ca: &str) -> String {
 /// The upstream address a unit file's `ExecStart` passes to the original proxy (its last argument), when it has one:
 /// how a repair finds the address of a tablet the original installer set up.
 pub fn upstream_of_unit(unit: &str) -> Option<String> {
-    let exec = unit.lines().find_map(|l| l.trim().strip_prefix("ExecStart="))?;
+    let exec = unit
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("ExecStart="))?;
     let last = exec.split_whitespace().last()?;
     (last.starts_with("http://") || last.starts_with("https://")).then(|| last.to_string())
 }
@@ -197,13 +199,25 @@ mod tests {
         let base = "127.0.0.1 localhost\n::1 localhost";
         let with = with_hosts_block(base);
         assert!(with.starts_with("127.0.0.1 localhost\n::1 localhost\n# rmfake_start\n"));
-        assert!(with.ends_with("127.0.0.1 webapp-prod.cloud.remarkable.engineering\n# rmfake_end\n"));
-        assert_eq!(with_hosts_block(&with), with, "adding it again changes nothing");
+        assert!(
+            with.ends_with("127.0.0.1 webapp-prod.cloud.remarkable.engineering\n# rmfake_end\n")
+        );
+        assert_eq!(
+            with_hosts_block(&with),
+            with,
+            "adding it again changes nothing"
+        );
         assert!(has_hosts_block(&with) && !has_hosts_block(base));
-        assert_eq!(without_hosts_block(&with), "127.0.0.1 localhost\n::1 localhost\n");
+        assert_eq!(
+            without_hosts_block(&with),
+            "127.0.0.1 localhost\n::1 localhost\n"
+        );
         // a block the original installer wrote, in the middle, is replaced by one at the end
         let original = format!("127.0.0.1 localhost\n{}10.0.0.1 nas\n", hosts_block());
-        assert_eq!(with_hosts_block(&original), format!("127.0.0.1 localhost\n10.0.0.1 nas\n{}", hosts_block()));
+        assert_eq!(
+            with_hosts_block(&original),
+            format!("127.0.0.1 localhost\n10.0.0.1 nas\n{}", hosts_block())
+        );
         assert_eq!(hosts_block().lines().count(), HOSTS.len() + 2);
     }
 
@@ -219,7 +233,13 @@ mod tests {
         assert_eq!(with_ca(&with, ca), with);
         assert_eq!(without_ca(&with, ca), bundle);
         // the same certificate with other line breaks is the same certificate
-        assert_eq!(without_ca(&with, "-----BEGIN CERTIFICATE-----\r\nQ0NDQ0ND\r\n-----END CERTIFICATE-----\r\n"), bundle);
+        assert_eq!(
+            without_ca(
+                &with,
+                "-----BEGIN CERTIFICATE-----\r\nQ0NDQ0ND\r\n-----END CERTIFICATE-----\r\n"
+            ),
+            bundle
+        );
         assert_eq!(without_ca(&bundle, ca), bundle);
         assert_eq!(pem_bodies(&with), ["QUFBQUFB", "QkJC", "Q0NDQ0ND"]);
         assert_eq!(with_ca("", B), B);
@@ -228,7 +248,10 @@ mod tests {
     #[test]
     fn reads_the_address_from_the_original_unit() {
         let unit = "[Service]\nExecStart=/home/root/rmfakecloud/rmfakecloud-proxy -addr 127.0.0.1:443 -cert a -key b https://cloud.example:3000\n";
-        assert_eq!(upstream_of_unit(unit).as_deref(), Some("https://cloud.example:3000"));
+        assert_eq!(
+            upstream_of_unit(unit).as_deref(),
+            Some("https://cloud.example:3000")
+        );
         assert_eq!(upstream_of_unit(UNIT_TEXT), None);
         assert!(UNIT_TEXT.contains(&format!("ExecStart={BIN} -c {CONFIG}")));
     }

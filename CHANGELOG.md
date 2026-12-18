@@ -19,8 +19,7 @@ All notable changes to this project are documented here. The format follows
   `repair` and `gencert` when due (`status` says `certs=renew`).
 - `install` and `setcloud` take an `http://` address only with `--allow-http`.
 - An interface restart always ends with the interface running; `fixsync` goes on past a document it cannot change.
-- Static binaries for the Paper Pro family (`aarch64`) and reMarkable 1 and 2 (`armv7`), with `SHA256SUMS` and build
-  provenance (`gh attestation verify`).
+- Static binaries for the Paper Pro family (`aarch64`) and reMarkable 1 and 2 (`armv7`), with `SHA256SUMS`.
 
 ### Known limits
 

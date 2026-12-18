@@ -17,12 +17,10 @@ passes every request on to your own server, for example a self-hosted
 ## Install
 
 Releases carry `rmfakecloud-proxy-<version>-aarch64` (Paper Pro family) and `rmfakecloud-proxy-<version>-armv7`
-(reMarkable 1 and 2), with `SHA256SUMS`. Check the download (its checksum, and that this repository's release
-workflow built it), copy it to the tablet, and install it there as root:
+(reMarkable 1 and 2), with `SHA256SUMS`. Check the download, copy it to the tablet, and install it there as root:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
-gh attestation verify rmfakecloud-proxy-<version>-aarch64 -R MaymiPR/rmfakecloud-proxy-rs
 scp rmfakecloud-proxy-<version>-aarch64 root@<tablet>:/tmp/rmfakecloud-proxy
 /tmp/rmfakecloud-proxy install https://cloud.example.com --dry-run   # on the tablet: what would change
 /tmp/rmfakecloud-proxy install https://cloud.example.com

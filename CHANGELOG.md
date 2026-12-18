@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Tags are bare versions, for example `1.2.3`.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Tags are v and the version, for example `v1.2.3`.
 
 ## [Unreleased]
 
@@ -23,7 +23,10 @@ All notable changes to this project are documented here. The format follows
 - An interface restart always ends with the interface running; `fixsync` goes on past a document it cannot change.
 - The lasting writes make the root partition read-only again afterwards even when the kernel first refuses it as
   busy.
-- A client on the tablet that refuses the proxy's certificate is logged at debug priority under systemd.
+- A client on the tablet that refuses the proxy's certificate, or closes before the TLS goodbye, is logged at debug
+  priority under systemd.
+- The last line of each command and the status line are stable `key=value` lines for scripts, and `status` exits 3
+  when a repair is needed ([docs/INTERFACE.md](docs/INTERFACE.md)).
 - Static binaries for the Paper Pro family (`aarch64`) and reMarkable 1 and 2 (`armv7`), with `SHA256SUMS`.
 - Release files carry a build provenance attestation, so `gh attestation verify` shows that this repository's
   release workflow built them.

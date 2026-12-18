@@ -20,9 +20,10 @@ The design and what is proven where are in [CLAUDE.md](../CLAUDE.md).
 - The interface restarts only when the hosts block or the trusted authorities changed (a first install). Then every
   document is first marked as not synced, as the original does, so the change of clouds deletes nothing.
 
-The last line of `install`, `repair` and `uninstall` is `rmfakecloud-proxy <what> restart=no|needed|done`, for
-scripts. With `--no-restart`, `restart=needed` means the caller restarts the interface; when the hosts block changed it
-also prints the `fixsync` command to run while the interface is stopped.
+The last line of `install`, `repair` and `uninstall` is for scripts, for example `rmfakecloud-proxy installed
+restart=needed`; [INTERFACE.md](INTERFACE.md) describes every such line. With `--no-restart`, `restart=needed` means the
+caller restarts the interface; when the hosts block changed it also prints the `fixsync` command to run while the
+interface is stopped.
 
 ## Plain http
 

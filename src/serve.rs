@@ -179,7 +179,10 @@ pub async fn serve(
                 // a client that goes away mid-request is ordinary
                 let text = e.to_string();
                 if !text.contains("connection closed") && !text.contains("reset") {
-                    eprintln!("{peer}: {text}");
+                    eprintln!(
+                        "{}",
+                        connection_error_line(&peer.to_string(), &text, under_journal())
+                    );
                 }
             }
         });
@@ -331,6 +334,14 @@ fn under_journal() -> bool {
 /// The log line for a failed handshake. A client on the tablet that refuses the certificate (it sends an alert,
 /// often `BadCertificate`: a program with its own trust store) is ordinary background, so under the journal that
 /// line is marked debug (`<7>`), out of `journalctl -p info`; any other failure keeps the default priority.
+/// The log line for a connection that ended with an error. A client on the tablet that closes its side before the
+/// proxy's TLS goodbye (`error shutting down connection`) is ordinary background, marked debug under the journal.
+fn connection_error_line(peer: &str, error: &str, journal: bool) -> String {
+    let background = error.contains("error shutting down connection");
+    let prefix = if journal && background { "<7>" } else { "" };
+    format!("{prefix}{peer}: {error}")
+}
+
 fn tls_failure_line(peer: &str, error: &str, journal: bool) -> String {
     let refused_by_client = error.contains("received fatal alert");
     let prefix = if journal && refused_by_client {
@@ -396,6 +407,23 @@ async fn stop_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_closing_early_is_logged_as_debug() {
+        let e = "error shutting down connection";
+        assert_eq!(
+            connection_error_line("127.0.0.1:5", e, true),
+            format!("<7>127.0.0.1:5: {e}")
+        );
+        assert_eq!(
+            connection_error_line("127.0.0.1:5", e, false),
+            format!("127.0.0.1:5: {e}")
+        );
+        assert_eq!(
+            connection_error_line("127.0.0.1:5", "invalid header", true),
+            "127.0.0.1:5: invalid header"
+        );
+    }
 
     #[test]
     fn a_client_refusing_the_certificate_is_logged_as_debug() {

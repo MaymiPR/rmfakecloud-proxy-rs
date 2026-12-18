@@ -209,6 +209,45 @@ pub fn restart_interface_with(i: &mut dyn Interface, clear: bool) -> Result<(), 
     }
 }
 
+/// The certificates in the home partition, as `status` reports them.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub enum Certs {
+    /// There, with the name limits, not ending within 60 days, the key matching the bundle.
+    Ok,
+    /// There, but to be made anew (`repair` or `gencert` does).
+    Renew,
+    /// The authority, the bundle or the key is not there.
+    #[default]
+    Missing,
+}
+
+impl Certs {
+    pub fn word(self) -> &'static str {
+        match self {
+            Certs::Ok => "ok",
+            Certs::Renew => "renew",
+            Certs::Missing => "missing",
+        }
+    }
+}
+
+/// The name every line for scripts starts with: the binary's.
+pub const TOOL: &str = "rmfakecloud-proxy";
+
+/// The last line of `install`, `repair`, `setcloud` and `uninstall`, for scripts: the tool, what it did (past tense),
+/// then `key=value` fields; a later version may add fields, so a reader ignores keys it does not know.
+pub fn result_line(verb: &str, restart: &str, dry: bool) -> String {
+    format!(
+        "{TOOL} {verb} restart={restart}{}",
+        if dry { " dry-run=yes" } else { "" }
+    )
+}
+
+/// Whether `status` asks for a repair (and exits 3).
+pub fn repair_needed(f: &Found) -> bool {
+    f.installed && f.config && !(f.lasting && f.running && f.certs == Certs::Ok)
+}
+
 /// What `status` found.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Found {
@@ -219,8 +258,8 @@ pub struct Found {
     /// The system files hold, lastingly and in the running system.
     pub lasting: bool,
     pub running: bool,
-    /// The certificates can stay (name limits, not ending soon, the key matching).
-    pub certs: bool,
+    /// Whether the certificates are there and can stay (name limits, not ending soon, the key matching).
+    pub certs: Certs,
     pub active: bool,
 }
 
@@ -233,13 +272,13 @@ pub fn status_line(f: Found) -> String {
         (true, false) => "after-restart",
         (false, false) => "no",
     };
-    let repair = f.installed && f.config && !(f.lasting && f.running && f.certs);
+    let repair = repair_needed(&f);
     format!(
-        "rmfakecloud-proxy-rs version={} installed={} config={} system={system} certs={} active={} repair={}",
+        "{TOOL} status version={} installed={} config={} system={system} certs={} active={} repair={}",
         env!("CARGO_PKG_VERSION"),
         yn(f.installed),
         yn(f.config),
-        if f.certs { "ok" } else { "renew" },
+        f.certs.word(),
         yn(f.active),
         if repair { "needed" } else { "no" }
     )
@@ -275,8 +314,8 @@ mod elsewhere {
     pub fn uninstall(_: &Options) -> Result<(), String> {
         tablet_only()
     }
-    pub fn status() -> Result<(), String> {
-        tablet_only()
+    pub fn status() -> Result<bool, String> {
+        Err("this command runs on the tablet (Linux) only".into())
     }
     pub fn fixsync() -> Result<(), String> {
         tablet_only()
@@ -349,6 +388,16 @@ mod linux {
     }
 
     /// Whether the kept certificates can stay: good by [`certs::still_good`], and the key belongs to the bundle.
+    fn certs_state() -> Certs {
+        if !(Path::new(CA_CERT).exists() && Path::new(BUNDLE).exists() && Path::new(KEY).exists()) {
+            Certs::Missing
+        } else if kept_certs_good() {
+            Certs::Ok
+        } else {
+            Certs::Renew
+        }
+    }
+
     fn kept_certs_good() -> bool {
         let (Ok(ca), Ok(bundle)) = (fs::read_to_string(CA_CERT), fs::read_to_string(BUNDLE)) else {
             return false;
@@ -434,8 +483,8 @@ mod linux {
         if o.dry {
             println!("would run: systemctl daemon-reload; systemctl restart {UNIT_NAME}");
             println!(
-                "{what}: dry run, restart={}",
-                if restart { "needed" } else { "no" }
+                "{}",
+                result_line(what, if restart { "needed" } else { "no" }, true)
             );
             return Ok(());
         }
@@ -452,7 +501,7 @@ mod linux {
             restart_interface(clear)?;
             "done"
         };
-        println!("rmfakecloud-proxy {what} restart={result}");
+        println!("{}", result_line(what, result, false));
         Ok(())
     }
 
@@ -503,10 +552,11 @@ mod linux {
         write_home(CONFIG, config::to_yaml(&cfg).as_bytes(), 0o644, o)?;
         if o.dry {
             println!("would run: systemctl restart {UNIT_NAME}");
+            println!("{}", result_line("cloud-changed", "no", true));
             return Ok(());
         }
         systemctl(&["restart", UNIT_NAME])?;
-        println!("rmfakecloud-proxy setcloud restart=no");
+        println!("{}", result_line("cloud-changed", "no", false));
         Ok(())
     }
 
@@ -557,8 +607,8 @@ mod linux {
                 println!("would remove: {DIR}");
             }
             println!(
-                "uninstall: dry run, restart={}",
-                if restart { "needed" } else { "no" }
+                "{}",
+                result_line("uninstalled", if restart { "needed" } else { "no" }, true)
             );
             return Ok(());
         }
@@ -578,28 +628,27 @@ mod linux {
             fs::remove_dir_all(DIR).map_err(|e| format!("{DIR}: {e}"))?;
             println!("removed: {DIR}");
         }
-        println!("rmfakecloud-proxy uninstalled restart={result}");
+        println!("{}", result_line("uninstalled", result, false));
         Ok(())
     }
 
-    pub fn status() -> Result<(), String> {
+    /// Prints the status line; true when it says `repair=needed`.
+    pub fn status() -> Result<bool, String> {
         let ca = fs::read_to_string(CA_CERT).unwrap_or_default();
         let installed = Path::new(BIN).exists() && !ca.is_empty();
         let out = persist::change(&system_ops(&ca, None), false)
             .map_err(|e| format!("the system files: {e}"))?;
         let active = quiet(&["is-active", "--quiet", UNIT_NAME]);
-        println!(
-            "{}",
-            status_line(Found {
-                installed,
-                config: Path::new(CONFIG).exists(),
-                lasting: out.lasting.is_empty(),
-                running: out.running.is_empty(),
-                certs: kept_certs_good(),
-                active,
-            })
-        );
-        Ok(())
+        let found = Found {
+            installed,
+            config: Path::new(CONFIG).exists(),
+            lasting: out.lasting.is_empty(),
+            running: out.running.is_empty(),
+            certs: certs_state(),
+            active,
+        };
+        println!("{}", status_line(found));
+        Ok(repair_needed(&found))
     }
 
     pub fn fixsync() -> Result<(), String> {
@@ -912,10 +961,15 @@ mod tests {
             config: true,
             lasting: true,
             running: true,
-            certs: true,
+            certs: Certs::Ok,
             active: true,
         };
-        assert!(status_line(all).ends_with("system=yes certs=ok active=yes repair=no"));
+        let line = status_line(all);
+        assert!(
+            line.starts_with("rmfakecloud-proxy status version="),
+            "{line}"
+        );
+        assert!(line.ends_with("system=yes certs=ok active=yes repair=no") && !repair_needed(&all));
         let after_update = status_line(Found {
             lasting: false,
             running: false,
@@ -924,10 +978,50 @@ mod tests {
         });
         assert!(after_update.contains("system=no") && after_update.ends_with("repair=needed"));
         let old_certs = status_line(Found {
-            certs: false,
+            certs: Certs::Renew,
             ..all
         });
         assert!(old_certs.contains("certs=renew") && old_certs.ends_with("repair=needed"));
-        assert!(status_line(Found::default()).ends_with("repair=no"));
+        let gone = Found {
+            certs: Certs::Missing,
+            ..all
+        };
+        assert!(status_line(gone).contains("certs=missing") && repair_needed(&gone));
+        assert!(status_line(Found::default()).ends_with("certs=missing active=no repair=no"));
+    }
+
+    #[test]
+    fn every_line_for_scripts_is_the_tool_a_word_and_key_value_fields() {
+        assert_eq!(
+            result_line("installed", "needed", false),
+            "rmfakecloud-proxy installed restart=needed"
+        );
+        assert_eq!(
+            result_line("installed", "no", true),
+            "rmfakecloud-proxy installed restart=no dry-run=yes"
+        );
+        assert_eq!(
+            result_line("cloud-changed", "no", false),
+            "rmfakecloud-proxy cloud-changed restart=no"
+        );
+        let all = Found {
+            installed: true,
+            config: true,
+            lasting: true,
+            running: true,
+            certs: Certs::Ok,
+            active: true,
+        };
+        for line in [result_line("uninstalled", "done", true), status_line(all)] {
+            let mut words = line.split(' ');
+            assert_eq!(words.next(), Some(TOOL));
+            assert!(words.next().is_some_and(|w| !w.contains('=')));
+            assert!(
+                words.all(|w| w
+                    .split_once('=')
+                    .is_some_and(|(k, v)| !k.is_empty() && !v.is_empty())),
+                "{line}"
+            );
+        }
     }
 }

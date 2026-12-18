@@ -59,8 +59,8 @@ install over the earlier release. Version 1.0.0 was tried on the maintainer's ow
   never stored. `status` says `certs=renew` two months before they end, and `repair` makes new ones.
 - **Survives OS updates.** `status` says `repair=needed` after an update; `repair` writes the system files back from
   `/home`.
-- **Says what it does.** `--dry-run` lists every file it would write, and the last line of each command is a
-  `restart=` result a script can read.
+- **Made for scripts.** `--dry-run` lists every file it would write; the last line of each command and the status
+  line are stable `key=value` lines, and `status` exits 3 when a repair is needed ([the interface](docs/INTERFACE.md)).
 
 ## Quick start
 
@@ -111,8 +111,9 @@ An upgrade over an earlier release keeps the certificates and the config and res
   </picture>
 </p>
 
-After every OS update, run `status`. Until `repair` has run the tablet does not reach your server, and nothing on
-the tablet says so. On the tablet, `repair --dry-run` and the proxy's log look like this:
+After every OS update, run `status` (it exits 3 when it says `repair=needed`). Until `repair` has run the tablet does
+not reach your server, and nothing on the tablet says so. On the tablet, `repair --dry-run` and the proxy's log look
+like this:
 
 <p align="center">
   <picture>
@@ -147,6 +148,7 @@ upstream: "https://cloud.example.com"
 | Document | For |
 |---|---|
 | [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | Every file it writes, OS updates, going back to the original |
+| [docs/INTERFACE.md](docs/INTERFACE.md) | The lines and exit codes scripts can rely on |
 | [CHANGELOG.md](CHANGELOG.md) | Changes per version |
 | [CLAUDE.md](CLAUDE.md) | The design, and what is proven where |
 

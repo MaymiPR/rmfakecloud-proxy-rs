@@ -9,4 +9,5 @@ public issue. Include the version, the tablet model and OS version, and the step
 host names, addresses, device ids and tokens.
 
 Fixes go into `main` and the next release; only the newest release is supported. Releases are published on this
-repository's Releases page with a `SHA256SUMS` file; no other download location is the project's.
+repository's Releases page with a `SHA256SUMS` file and build provenance; check a download with
+`gh attestation verify <file> -R MaymiPR/rmfakecloud-proxy-rs`. No other download location is the project's.

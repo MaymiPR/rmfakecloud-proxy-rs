@@ -15,9 +15,9 @@ const USAGE: &str = "\
 rmfakecloud-proxy: points a reMarkable tablet at your own rmfakecloud server
 
 Usage:
-  rmfakecloud-proxy install <url> [client-cert client-key] [--dry-run] [--no-restart]
+  rmfakecloud-proxy install <url> [client-cert client-key] [--dry-run] [--no-restart] [--allow-http]
       install the proxy, its certificates and its service, and send the cloud's names to it
-  rmfakecloud-proxy setcloud <url> [client-cert client-key] [--dry-run]
+  rmfakecloud-proxy setcloud <url> [client-cert client-key] [--dry-run] [--allow-http]
       change the address of your server; restarts the proxy, not the interface
   rmfakecloud-proxy repair [--dry-run] [--no-restart]
       put the system files back after an OS update, from what /home/root/rmfakecloud holds
@@ -31,7 +31,8 @@ Usage:
       run the proxy (what the service runs)
 
 --dry-run says what would change and changes nothing. The interface restarts only when the names it resolves or
-the authorities it trusts change; --no-restart leaves that to the caller and says so (restart=needed).";
+the authorities it trusts change; --no-restart leaves that to the caller and says so (restart=needed).
+The address must be https://; --allow-http takes http://, which sends the device token and documents unencrypted.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -41,9 +42,10 @@ fn main() -> ExitCode {
         let opts = setup::Options {
             dry: args.iter().any(|a| a == "--dry-run" || a == "-n"),
             no_restart: args.iter().any(|a| a == "--no-restart"),
+            allow_http: args.iter().any(|a| a == "--allow-http"),
         };
         let rest: Vec<&str> =
-            args[1..].iter().map(String::as_str).filter(|a| !matches!(*a, "--dry-run" | "-n" | "--no-restart")).collect();
+            args[1..].iter().map(String::as_str).filter(|a| !matches!(*a, "--dry-run" | "-n" | "--no-restart" | "--allow-http")).collect();
         match (command, rest.as_slice()) {
             ("install", [url]) => setup::install(url, "", "", &opts),
             ("install", [url, cert, key]) => setup::install(url, cert, key, &opts),

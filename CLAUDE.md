@@ -37,8 +37,19 @@ Proven in CI: the unit tests (among them a full round trip through the proxy ove
 and the lasting writes on real mounts shaped like the tablet's (`tests/overlay.sh`, as root). Not yet run on a tablet.
 
 Kept on purpose: rustls with *ring*, whose provider rustls marks deprecated for lacking post-quantum key exchange,
-because aws-lc needs cmake for the cross build (see `serve::provider`). New certificates are ECDSA P-256; any made by
-the original (RSA) are kept and used as they are.
+because aws-lc needs cmake for the cross build (see `serve::provider`).
+
+Security rules, from the audit (SEC-15, SEC-31, SAF-06, SAF-10): the authority is limited by name constraints to the
+names in `system.rs` `HOSTS` and no addresses, and the server certificate names exactly those; the authority's key
+lives only in memory while the server certificate is signed, is never written, and a `ca.key` an earlier install left
+is removed by `install`, `repair` and `gencert`. Certificates last 825 days and are made anew (ECDSA P-256) when the
+kept ones lack the constraints (the original's RSA ones do), end within 60 days, or the key does not match the
+bundle; `status` says `certs=renew` then. The proxy's upstream trust store leaves out the certificates it shows
+itself. `install` and `setcloud` refuse `http://` unless `--allow-http`, and the proxy warns when it runs with one.
+The restart decision reads the hosts file and trust bundle through the overlay before the lasting write
+(`persist::change_at`), and counts a lasting change too. An interface restart ends with the interface running
+whatever failed (`restart_interface_with`); `fixsync` goes past a file it cannot change and writes each through a
+temporary file.
 
 ### What the original does (ddvk/rmfakecloud-proxy v0.0.11, MIT)
 
@@ -82,12 +93,13 @@ One static binary, `rmfakecloud-proxy`, that is both the proxy and its installer
 
 - With no command, or Go-style flags, it is the proxy and accepts the original's flags and `-c` file, so the
   original's unit file keeps working with this binary in its place.
-- `install <url> [client-cert client-key] [--dry-run] [--no-restart]`: copies itself to
+- `install <url> [client-cert client-key] [--dry-run] [--no-restart] [--allow-http]`: copies itself to
   `/home/root/rmfakecloud/rmfakecloud-proxy`; writes `/home/root/rmfakecloud/proxy.yml`; keeps certificates that are
-  there (the original's RSA ones load fine in rustls), else makes new ones with rcgen; writes the unit (`ExecStart`
+  there and still good (see the security rules above), else makes new ones with rcgen; writes the unit (`ExecStart`
   with `-c proxy.yml`, which the original also reads), its enable link, the hosts block, the CA file, the `ca.pem`
   link and the CA in the trust bundle (appended, not a full `update-ca-certificates` run); `daemon-reload` and restarts
-  the proxy. The interface restarts only when the hosts block or the trust bundle changed in the running system, and
+  the proxy. The interface restarts only when the hosts block or the trust bundle changed (lastingly or in the running
+  system), and
   then: stop, the synced-flag rewrite, `reset-failed`, start through `/home/root/xovi/start` when it is there, else
   `systemctl start xochitl`. `--no-restart` leaves that to the caller (the dispatcher holds its own guard around
   restarts) and prints `restart=needed` plus a `fixsync` command for the stopped interface.

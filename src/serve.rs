@@ -58,12 +58,16 @@ pub fn server_tls(cert: &str, key: &str) -> Result<Arc<rustls::ServerConfig>, St
 
 impl Proxy {
     /// A proxy to `upstream`, trusting the system's authorities and the bundled web ones, with an optional client
-    /// certificate for the upstream (mTLS); `extra_root` adds one more authority (the tests' own).
+    /// certificate for the upstream (mTLS); `extra_root` adds one more authority (the tests' own). The certificates
+    /// the proxy itself shows (`cfg.cert`, its own authority among them) are left out of what it trusts upstream:
+    /// the system's store holds that authority for the tablet's software, not for the proxy's way out.
     pub fn new(upstream: Upstream, cfg: &Config, extra_root: Option<CertificateDer<'static>>) -> Result<Self, String> {
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let native = rustls_native_certs::load_native_certs();
-        for c in native.certs {
+        let own: Vec<CertificateDer> = CertificateDer::pem_file_iter(&cfg.cert)
+            .map(|it| it.flatten().collect())
+            .unwrap_or_default();
+        for c in without(rustls_native_certs::load_native_certs().certs, &own) {
             let _ = roots.add(c);
         }
         if let Some(r) = extra_root {
@@ -86,6 +90,21 @@ impl Proxy {
         let client = Client::builder(TokioExecutor::new()).build(connector);
         Ok(Proxy { upstream, client })
     }
+}
+
+/// Whether the private key in the file `key` belongs to the first certificate in the file `cert`.
+pub fn key_matches(cert: &str, key: &str) -> bool {
+    let Ok(chain) = CertificateDer::pem_file_iter(cert).and_then(|it| it.collect::<Result<Vec<_>, _>>()) else {
+        return false;
+    };
+    let Ok(der) = PrivateKeyDer::from_pem_file(key) else { return false };
+    let Ok(signing) = provider().key_provider.load_private_key(der) else { return false };
+    !chain.is_empty() && rustls::sign::CertifiedKey::new(chain, signing).keys_match().is_ok()
+}
+
+/// `certs` without any of `own`.
+fn without(certs: Vec<CertificateDer<'static>>, own: &[CertificateDer]) -> Vec<CertificateDer<'static>> {
+    certs.into_iter().filter(|c| !own.iter().any(|o| o.as_ref() == c.as_ref())).collect()
 }
 
 /// Serves `listener` until `shutdown` resolves.
@@ -238,6 +257,9 @@ pub async fn forward(proxy: &Proxy, mut req: Request<Incoming>, peer: SocketAddr
 /// Runs the proxy as configured until SIGTERM or SIGINT.
 pub fn run(cfg: Config) -> Result<(), String> {
     let upstream = crate::config::read_upstream(&cfg.upstream)?;
+    if !upstream.https {
+        eprintln!("warning: the upstream is {}: {}", cfg.upstream, crate::config::PLAIN_HTTP);
+    }
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
     rt.block_on(async move {
         let tls = server_tls(&cfg.cert, &cfg.key)?;
@@ -319,6 +341,17 @@ mod tests {
             }
         });
         addr
+    }
+
+    #[test]
+    fn the_proxys_own_authority_is_not_trusted_upstream() {
+        let mine = certs::generate(time::OffsetDateTime::now_utc()).unwrap();
+        let other = certs::generate(time::OffsetDateTime::now_utc()).unwrap();
+        let der = |pem: &str| CertificateDer::from_pem_slice(pem.as_bytes()).unwrap();
+        let own: Vec<CertificateDer> =
+            CertificateDer::pem_slice_iter(mine.bundle().as_bytes()).map(|c| c.unwrap()).collect();
+        let kept = without(vec![der(&other.ca_cert), der(&mine.ca_cert)], &own);
+        assert_eq!(kept, vec![der(&other.ca_cert)]);
     }
 
     #[tokio::test]

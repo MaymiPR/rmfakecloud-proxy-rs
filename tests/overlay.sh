@@ -40,6 +40,7 @@ overlay
 mount -t tmpfs tmpfs "$root/etc/systemd/system/xochitl.service.d"
 echo '[Service]' > "$root/etc/systemd/system/xochitl.service.d/00-xovi.conf"
 
+# nothing reads etc through the overlay before the test writes, as on a first install
 PERSIST_TEST_ROOT=$root "$bin" --ignored --exact persist::tests::lasting_and_running_writes_on_a_real_overlay --test-threads=1
 
 # the running system: the overlay shows the change, the drop-in is still mounted, the root is still read-only

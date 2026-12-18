@@ -162,12 +162,18 @@ pub fn answered_here(host: &str) -> bool {
         || under("remarkable.engineering")
 }
 
-/// Reads and checks an upstream address for an install: `http://` or `https://`, and a host that is not one the
-/// proxy answers itself.
-pub fn parse_upstream(url: &str) -> Result<Upstream, String> {
+/// What an `http://` upstream means, said when it is refused and when it is allowed.
+pub const PLAIN_HTTP: &str = "with http:// the device token and every document cross the network unencrypted";
+
+/// Reads and checks an upstream address for an install: `https://` (or `http://` when `allow_http` says so), and a
+/// host that is not one the proxy answers itself.
+pub fn parse_upstream(url: &str, allow_http: bool) -> Result<Upstream, String> {
     let u = read_upstream(url)?;
     if answered_here(&u.host) {
         return Err(format!("{} is a name this proxy answers itself: give the address of your own server", u.host));
+    }
+    if !u.https && !allow_http {
+        return Err(format!("{PLAIN_HTTP}: give an https:// address, or add --allow-http to accept that"));
     }
     Ok(u)
 }
@@ -292,14 +298,14 @@ mod tests {
 
     #[test]
     fn checks_the_upstream_and_joins_paths_like_the_original() {
-        let u = parse_upstream("https://cloud.example.com:3000").unwrap();
+        let u = parse_upstream("https://cloud.example.com:3000", false).unwrap();
         assert!(u.https && u.authority == "cloud.example.com:3000" && u.host == "cloud.example.com");
         assert_eq!(u.path_and_query("/sync/v3/root", None), "/sync/v3/root");
         assert_eq!(u.path_and_query("/a", Some("b=1")), "/a?b=1");
-        let b = parse_upstream("http://192.0.2.10/base/?k=v").unwrap();
+        let b = parse_upstream("http://192.0.2.10/base/?k=v", true).unwrap();
         assert!(!b.https);
         assert_eq!(b.path_and_query("/x", Some("y=2")), "/base/x?k=v&y=2");
-        let c = parse_upstream("http://[2001:db8::1]:8080/base").unwrap();
+        let c = parse_upstream("http://[2001:db8::1]:8080/base", true).unwrap();
         assert_eq!(c.host, "[2001:db8::1]");
         assert_eq!(c.path_and_query("/x", None), "/base/x");
         assert_eq!(c.path_and_query("x", None), "/base/x");
@@ -315,8 +321,16 @@ mod tests {
             "https://x.appspot.com",
             "https://webapp-prod.cloud.remarkable.engineering",
         ] {
-            assert!(parse_upstream(bad).is_err(), "{bad}");
+            assert!(parse_upstream(bad, true).is_err(), "{bad}");
         }
         assert!(read_upstream("http://127.0.0.1:9").is_ok(), "the proxy itself takes any address");
+    }
+
+    #[test]
+    fn plain_http_is_refused_unless_allowed() {
+        let e = parse_upstream("http://192.0.2.10:3000", false).unwrap_err();
+        assert!(e.contains("unencrypted") && e.contains("--allow-http"), "{e}");
+        assert!(parse_upstream("http://192.0.2.10:3000", true).is_ok());
+        assert!(parse_upstream("https://192.0.2.10:3000", false).is_ok());
     }
 }

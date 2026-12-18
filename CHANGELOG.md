@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format follows
 - `install`, `setcloud`, `repair`, `uninstall` (each with `--dry-run`), `status`, `fixsync` and `gencert`. The system
   files are written lastingly without unmounting `/etc`, the interface restarts only when the hosts block or the
   trusted authorities change (`--no-restart` leaves it to the caller), and certificates the original made are kept.
+- The certificate authority vouches only for the reMarkable cloud's names, and its key is never stored; a `ca.key`
+  from an earlier install is removed. Certificates last a little over two years and are made anew by `install`,
+  `repair` and `gencert` when due (`status` says `certs=renew`).
+- `install` and `setcloud` take an `http://` address only with `--allow-http`.
+- An interface restart always ends with the interface running; `fixsync` goes on past a document it cannot change.
 - Static binaries for the Paper Pro family (`aarch64`) and reMarkable 1 and 2 (`armv7`), with `SHA256SUMS`.
 - Release files carry a build provenance attestation, so `gh attestation verify` shows that this repository's
   release workflow built them.
@@ -22,4 +27,5 @@ All notable changes to this project are documented here. The format follows
 
 - Tested in CI on mounts shaped like the tablet's, with a full round trip through the proxy; the first test on a
   tablet (Paper Pro Move, OS 3.29) is next.
-- New certificates are ECDSA P-256; RSA ones the original made are kept and used.
+- Certificates the original made (RSA, without name limits) are replaced on the first install, which changes the
+  trusted authority and so restarts the interface once.

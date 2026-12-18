@@ -31,12 +31,17 @@ scp rmfakecloud-proxy-<version>-aarch64 root@<tablet>:/tmp/rmfakecloud-proxy
 `setcloud <url>` changes the address, `repair` puts the system files back after an OS update, `uninstall` points the
 tablet back at reMarkable's cloud, and `status` prints one line of what is in place. The last line of `install`,
 `repair` and `uninstall` is `rmfakecloud-proxy <what> restart=no|needed|done`, for scripts; `--no-restart` leaves
-any restart of the interface to the caller.
+any restart of the interface to the caller. The address must be `https://`: `--allow-http` takes `http://`, which
+sends the device token and every document across the network unencrypted.
 
 ## What it changes on the tablet
 
-- `/home/root/rmfakecloud/`: the binary, `proxy.yml`, `version.txt`, and the certificate authority and server
-  certificate (kept when they are there, including ones the original made).
+- `/home/root/rmfakecloud/`: the binary, `proxy.yml`, `version.txt`, the certificate authority's certificate, and
+  the server certificate with its key. The authority can vouch only for the reMarkable cloud's names, and its own key
+  is never stored: it exists in memory while the server certificate is signed. A `ca.key` an earlier install left
+  (the original keeps one) is removed. Certificates last a little over two years; `install`, `repair` and `gencert`
+  make new ones when the kept ones end within 60 days or lack those limits (the original's do), and `status` says
+  `certs=renew` when that is due.
 - `/etc/systemd/system/rmfakecloud-proxy.service` and its enable link, a `# rmfake_start` ... `# rmfake_end` block in
   `/etc/hosts`, the authority in `/usr/local/share/ca-certificates/ca.crt`, its `/etc/ssl/certs/ca.pem` link, and the
   authority added to `/etc/ssl/certs/ca-certificates.crt`. These are written so they survive a reboot. On the Paper
@@ -46,8 +51,13 @@ any restart of the interface to the caller.
 - The interface restarts only when the hosts block or the trusted authorities changed (a first install). Then every
   document is first marked as not synced, as the original does, so the change of clouds deletes nothing.
 
-An OS update installs a new root partition without these files: `status` then says `repair=needed`, and `repair`
-writes them again from `/home`.
+## After an OS update
+
+An OS update installs a new root partition, which has none of the system files above: no hosts block, no authority
+in the trust store, no service. Until they are back the proxy does not run and the tablet's software tries
+reMarkable's own cloud with the tokens your server gave it, so syncing stops; nothing tells you on the tablet. Run
+`status` after every update: it says `repair=needed`, and `repair` writes the files again from what `/home` still
+holds. A tool that manages the tablet (for example rmfakecloud-rs's tablet link) can run `status` and say so.
 
 ## Going back to the original
 

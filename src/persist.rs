@@ -250,11 +250,22 @@ pub fn change_at(root: &str, ops: &[Op], write: bool) -> io::Result<Outcome> {
         let changed = apply(base, ops, write)?;
         return Ok(Outcome { lasting: changed.clone(), running: changed });
     }
+    // what the running system will see change, read through the overlay before anything is written: a file the
+    // overlay has not copied up is read from the lower layer, so after the lasting write it may already show the
+    // change, and comparing then would miss it
+    let etc_ops: Vec<&Op> = ops.iter().filter(|op| in_etc(op.path())).collect();
+    let mut running = Vec::new();
+    for op in &etc_ops {
+        running.extend(apply(base, std::slice::from_ref(*op), false)?);
+    }
     let lasting = private::in_private_view(root, write, || apply(base, ops, write))??;
     // the running system reads etc through its overlay; elsewhere (usr, home) it reads the same files
-    let mut running = Vec::new();
-    for op in ops.iter().filter(|op| in_etc(op.path())) {
-        running.extend(apply(base, std::slice::from_ref(op), write)?);
+    for op in &etc_ops {
+        for path in apply(base, std::slice::from_ref(*op), write)? {
+            if !running.contains(&path) {
+                running.push(path);
+            }
+        }
     }
     for path in &lasting {
         if !in_etc(path) && !running.contains(path) {
@@ -437,11 +448,11 @@ mod tests {
             Op::Remove { path: "/etc/gone" },
             Op::Put { path: "/usr/local/t.crt", data: b"t\n".to_vec(), mode: 0o644 },
         ];
-        let planned = change_at(&root, &ops, false).unwrap();
-        assert_eq!(planned.lasting.len(), 5, "{planned:?}");
+        // no dry run first: nothing has read these files through the overlay before the write, as on a first install
         let out = change_at(&root, &ops, true).unwrap();
         assert_eq!(out.lasting.len(), 5, "{out:?}");
         assert_eq!(out.running.len(), 5, "{out:?}");
+        assert!(out.running.iter().any(|p| p == "/etc/hosts"), "the running hosts file counts as changed: {out:?}");
         let again = change_at(&root, &ops[..2], false).unwrap();
         assert!(!again.changed(), "{again:?}");
     }

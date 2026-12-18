@@ -23,23 +23,11 @@ pub const HOSTS: &[&str] = &[
     "webapp-prod.cloud.remarkable.engineering",
 ];
 
-/// The names the proxy's certificate is valid for: wildcards over every name in [`HOSTS`].
-pub const CERT_NAMES: &[&str] = &[
-    "*.appspot.com",
-    "*.remarkable.com",
-    "*.cloud.remarkable.com",
-    "*.cloud.remarkable.engineering",
-    "*.rmfakecloud.localhost",
-    "*.internal.cloud.remarkable.com",
-    "*.tectonic.remarkable.com",
-    "*.ping.remarkable.com",
-    "*.internal.tctn.cloud.remarkable.com",
-];
-
 pub const DIR: &str = "/home/root/rmfakecloud";
 pub const BIN: &str = "/home/root/rmfakecloud/rmfakecloud-proxy";
 pub const CONFIG: &str = "/home/root/rmfakecloud/proxy.yml";
 pub const CA_CERT: &str = "/home/root/rmfakecloud/ca.crt";
+/// The authority's key, which the original installer kept; this tool never writes it and removes one it finds.
 pub const CA_KEY: &str = "/home/root/rmfakecloud/ca.key";
 pub const KEY: &str = "/home/root/rmfakecloud/proxy.key";
 pub const CERT: &str = "/home/root/rmfakecloud/proxy.crt";
@@ -217,19 +205,6 @@ mod tests {
         let original = format!("127.0.0.1 localhost\n{}10.0.0.1 nas\n", hosts_block());
         assert_eq!(with_hosts_block(&original), format!("127.0.0.1 localhost\n10.0.0.1 nas\n{}", hosts_block()));
         assert_eq!(hosts_block().lines().count(), HOSTS.len() + 2);
-    }
-
-    #[test]
-    fn every_host_is_covered_by_a_name_of_the_certificate() {
-        let covered = |h: &str| {
-            CERT_NAMES.iter().any(|n| {
-                let suffix = n.trim_start_matches('*');
-                h.ends_with(suffix) && !h[..h.len() - suffix.len()].contains('.')
-            })
-        };
-        for h in HOSTS {
-            assert!(covered(h), "{h} is not covered by the certificate");
-        }
     }
 
     const A: &str = "-----BEGIN CERTIFICATE-----\nQUFB\nQUFB\n-----END CERTIFICATE-----\n";

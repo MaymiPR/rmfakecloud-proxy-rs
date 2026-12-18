@@ -120,6 +120,17 @@ jobs:
           bin=$(cargo test --locked --no-run --message-format=json | jq -r 'select(.executable != null and .profile.test) | .executable')
           sudo tests/overlay.sh "$bin"
 
+      # an install of this build over 0.1.0 (the build first run on a tablet), on the runner's systemd, as root
+      - name: An upgrade over the earlier release
+        env:
+          EARLIER: 3f90fa7cda81bb298c4c960c5af2688e42638bc8
+        run: |
+          git fetch --no-tags --depth=1 origin "$EARLIER"
+          git worktree add ../earlier FETCH_HEAD
+          cargo build --locked --release --manifest-path ../earlier/Cargo.toml --target-dir target/earlier
+          cargo build --locked --release
+          sudo tests/upgrade.sh target/earlier/release/rmfakecloud-proxy target/release/rmfakecloud-proxy
+
   build:
     name: Static binaries
     needs: changes

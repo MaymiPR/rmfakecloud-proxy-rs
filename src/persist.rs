@@ -349,6 +349,44 @@ mod private {
         .map_err(|_| io::Error::other("the private view's thread panicked"))?
     }
 
+    /// Makes the root partition read-only again. The kernel refuses (busy) while a file this write replaced is still
+    /// held, as the running `/etc` overlay holds the old copy of a file it has read: those are cached entries, so
+    /// they are dropped (`/proc/sys/vm/drop_caches`, dentries and inodes; only a cache) and it tries again.
+    fn read_only_again(root: &CString) -> io::Result<()> {
+        let mut last = None;
+        for attempt in 0..4 {
+            // SAFETY: plain system calls with a valid C string
+            unsafe { libc::sync() };
+            let r = unsafe {
+                libc::mount(
+                    ptr::null(),
+                    root.as_ptr(),
+                    ptr::null(),
+                    libc::MS_REMOUNT | libc::MS_RDONLY,
+                    ptr::null(),
+                )
+            };
+            if r == 0 {
+                return Ok(());
+            }
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() != Some(libc::EBUSY) {
+                return Err(io::Error::new(
+                    e.kind(),
+                    format!("make the root partition read-only again: {e}"),
+                ));
+            }
+            last = Some(e);
+            let _ = std::fs::write("/proc/sys/vm/drop_caches", "2\n");
+            std::thread::sleep(std::time::Duration::from_millis(100 << attempt));
+        }
+        let e = last.unwrap_or_else(|| io::Error::from_raw_os_error(libc::EBUSY));
+        Err(io::Error::new(
+            e.kind(),
+            format!("the root partition could not be made read-only again yet ({e})"),
+        ))
+    }
+
     fn inside<R>(root_point: &str, writable: bool, f: impl FnOnce() -> R) -> io::Result<R> {
         // SAFETY: plain system calls on this thread with valid C strings; the namespace ends with the thread
         unsafe {
@@ -399,18 +437,11 @@ mod private {
             }
             let out = f();
             if writable && was_read_only {
-                libc::sync();
-                if let Err(e) = check(
-                    libc::mount(
-                        ptr::null(),
-                        root.as_ptr(),
-                        ptr::null(),
-                        libc::MS_REMOUNT | libc::MS_RDONLY,
-                        ptr::null(),
-                    ),
-                    "make the root partition read-only again",
-                ) {
-                    eprintln!("warning: {e}; it is read-only again after the next restart");
+                if let Err(e) = read_only_again(&root) {
+                    eprintln!(
+                        "note: {e}. Every program still sees / as read-only and cannot write to it; only the \
+                         partition underneath stays writable until the next restart, which makes it read-only again"
+                    );
                 }
             }
             Ok(out)

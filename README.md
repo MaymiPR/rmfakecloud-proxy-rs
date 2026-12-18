@@ -4,8 +4,9 @@ Points a reMarkable tablet at your own rmfakecloud server: a local TLS proxy and
 binary for the Paper Pro family and reMarkable 1 and 2. Installs without dropping the xovi mods, restarts the
 interface only when needed, and repairs after an OS update. A Rust rewrite of ddvk/rmfakecloud-proxy.
 
-> **Status: not yet tested on a tablet.** Built and tested in CI; the first test on a Paper Pro Move (OS 3.29) is
-> next. The design is in [CLAUDE.md](CLAUDE.md).
+> **Status: tested on a Paper Pro Move (OS 3.29.1), 2026-12-18.** Installed over the Go proxy: sync works both ways
+> before and after a reboot, and the tablet accepts the new name-limited certificates. Not yet tested: other models,
+> and `repair` after an OS update. The design is in [CLAUDE.md](CLAUDE.md).
 
 ## What it does
 
@@ -52,6 +53,13 @@ refuses to carry one over, each with the command to run.
   anything else.
 - The interface restarts only when the hosts block or the trusted authorities changed (a first install). Then every
   document is first marked as not synced, as the original does, so the change of clouds deletes nothing.
+
+## The proxy's log
+
+`journalctl -u rmfakecloud-proxy` shows lines such as `127.0.0.1:41234: TLS: received fatal alert: BadCertificate`.
+They are ordinary background: some program on the tablet checks certificates with a trust store of its own and
+refuses the proxy's (the Go proxy logged the same errors). They are logged at debug priority, so
+`journalctl -u rmfakecloud-proxy -p info` leaves them out. Other TLS errors keep the normal priority.
 
 ## After an OS update
 

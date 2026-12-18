@@ -13,6 +13,13 @@ and where it differs.
 Tests run on a computer without a tablet. A change to what the binary does on the tablet is tried on a tablet before
 a release.
 
+## Security fixes
+
+A fix for a reported weakness follows the project's
+[security fix flow](https://github.com/MaymiPR/rmfakecloud-rs/blob/main/CONTRIBUTING.md#security-fixes):
+a draft advisory, neutral branch and pull request titles, the release, then the advisory. Never describe an unfixed
+weakness in a public issue, pull request, commit message or CHANGELOG entry.
+
 ## Building for the tablet
 
 `scripts/build.sh` builds the static binaries (`aarch64-unknown-linux-musl`, `armv7-unknown-linux-musleabihf`)

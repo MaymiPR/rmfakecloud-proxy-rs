@@ -53,6 +53,20 @@ The original's proxy reads the same `-c proxy.yml` file, so putting its binary b
 `/home/root/rmfakecloud/rmfakecloud-proxy` and restarting `rmfakecloud-proxy` is enough. Do not use `uninstall` for
 that: it removes the whole setup and deletes `/home/root/rmfakecloud`.
 
+## Security
+
+**What it does.** It runs as root, writes the system files listed above, and adds a certificate authority of its own
+to the tablet's trust store so the tablet accepts the proxy for reMarkable's cloud names. The proxy listens on the
+tablet's loopback address only and passes everything on to the one server you named.
+
+**What it does not.** After a reMarkable OS update the system files are gone until `repair` writes them again, and
+until then the tablet does not reach your server.
+
+**What you do.** Check each download against `SHA256SUMS`, and run `status` after every OS update.
+
+A way to make it write outside the files it names, or read or change what it passes on, is a security bug: please
+report it privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
+
 ## Credits
 
 The behaviour follows [ddvk/rmfakecloud-proxy](https://github.com/ddvk/rmfakecloud-proxy) (MIT): the host names, the

@@ -1,100 +1,181 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/branding/banner-dark.svg">
+    <img src="docs/branding/banner-light.svg" alt="rmfakecloud-proxy-rs: point your reMarkable at your own cloud" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/MaymiPR/rmfakecloud-proxy-rs/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/MaymiPR/rmfakecloud-proxy-rs?color=2447B8&label=release"></a>
+  <a href="https://github.com/MaymiPR/rmfakecloud-proxy-rs/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/MaymiPR/rmfakecloud-proxy-rs/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Tested on: Paper Pro Move, software 3.29.1" src="https://img.shields.io/badge/tested%20on-Paper%20Pro%20Move%2C%203.29.1-1d2333">
+  <a href="LICENSE"><img alt="License: AGPL v3" src="https://img.shields.io/badge/license-AGPL--3.0-2447B8"></a>
+  <a href="https://claude.com/claude-code"><img alt="Built with Claude Code" src="https://img.shields.io/badge/built%20with-Claude%20Code-D97757?logo=claude&logoColor=white"></a>
+</p>
+
 # rmfakecloud-proxy-rs
 
 Points a reMarkable tablet at your own rmfakecloud server: a local TLS proxy and its installer in one static Rust
 binary for the Paper Pro family and reMarkable 1 and 2. Installs without dropping the xovi mods, restarts the
 interface only when needed, and repairs after an OS update. A Rust rewrite of ddvk/rmfakecloud-proxy.
 
-> **Status: tested on a Paper Pro Move (OS 3.29.1), 2026-12-18.** Installed over the Go proxy: sync works both ways
-> before and after a reboot, and the tablet accepts the new name-limited certificates. Not yet tested: other models,
-> and `repair` after an OS update. The design is in [CLAUDE.md](CLAUDE.md).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/install-dark.svg">
+    <img src="docs/screenshots/install.svg" width="100%"
+      alt="A first install: the files written, the system files changed, restart=needed, then status, every field yes">
+  </picture>
+</p>
 
-## What it does
+The tablet's software talks to the reMarkable cloud by name. This tool points those names at the tablet itself,
+answers them with a TLS proxy on `127.0.0.1:443` that the tablet trusts, and passes every request on to your own
+server, for example [rmfakecloud-rs](https://github.com/MaymiPR/rmfakecloud-rs) or
+[rmfakecloud](https://github.com/ddvk/rmfakecloud).
 
-The tablet's software talks to the reMarkable cloud by name. This tool makes those names point to the tablet itself
-(`/etc/hosts`), answers them with a TLS proxy on `127.0.0.1:443` whose certificate authority the tablet trusts, and
-passes every request on to your own server, for example a self-hosted
-[rmfakecloud](https://github.com/ddvk/rmfakecloud) or [rmfakecloud-rs](https://github.com/MaymiPR/rmfakecloud-rs).
+> **Tested on a Paper Pro Move, firmware 3.29.1** (2026-12-18): installed over the original Go proxy, sync works both
+> ways before and after a reboot, and the tablet accepts the proxy's certificates. Not yet tested: other models, and
+> `repair` after a real OS update.
 
-## Install
+rmfakecloud-proxy-rs is an independent project. It is not affiliated with, endorsed by or sponsored by reMarkable AS.
+reMarkable is their name and only says which tablets the tool works with. Pointing a reMarkable at your own server
+changes its system, at your own risk.
 
-Releases carry `rmfakecloud-proxy-<version>-aarch64` (Paper Pro family) and `rmfakecloud-proxy-<version>-armv7`
-(reMarkable 1 and 2), with `SHA256SUMS`. Check the download, copy it to the tablet, and install it there as root:
+## How it was built
+
+The code, the tests and this documentation are made with Claude (Anthropic's AI), as a rewrite of
+[ddvk/rmfakecloud-proxy](https://github.com/ddvk/rmfakecloud-proxy): same host names, paths and `proxy.yml`, so the two
+can replace each other. CI tests each change on Ubuntu, among others on mounts shaped like the tablet's and with an
+install over the earlier release. Version 1.0.0 was tried on the maintainer's own reMarkable before its release.
+
+## Features
+
+- **One binary.** The proxy and its installer, static, for `aarch64` (Paper Pro family) and `armv7` (reMarkable 1
+  and 2). HTTP/1.1, HTTP/2 and websockets, so live sync notifications work.
+- **Keeps your mods.** On the Paper Pro, where `/` is read-only, it writes the system files from a private view
+  without unmounting `/etc`, so xovi stays loaded.
+- **Restarts only what it must.** The interface restarts only when the cloud's names or the trusted authorities
+  change, on a first install. An upgrade restarts the proxy alone.
+- **Narrow certificates.** Its certificate authority can vouch only for the reMarkable cloud's names, and its key is
+  never stored. `status` says `certs=renew` two months before they end, and `repair` makes new ones.
+- **Survives OS updates.** `status` says `repair=needed` after an update; `repair` writes the system files back from
+  `/home`.
+- **Says what it does.** `--dry-run` lists every file it would write, and the last line of each command is a
+  `restart=` result a script can read.
+
+## Quick start
+
+Download `rmfakecloud-proxy-<version>-aarch64` (Paper Pro family) or `-armv7` (reMarkable 1 and 2) and `SHA256SUMS`
+from the [latest release](https://github.com/MaymiPR/rmfakecloud-proxy-rs/releases/latest). On your computer:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
-# optional, with the GitHub CLI: shows that this repository's release workflow built the file
-gh attestation verify rmfakecloud-proxy-<version>-aarch64 --repo MaymiPR/rmfakecloud-proxy-rs
+gh attestation verify rmfakecloud-proxy-<version>-aarch64 --repo MaymiPR/rmfakecloud-proxy-rs   # optional
 scp rmfakecloud-proxy-<version>-aarch64 root@<tablet>:/tmp/rmfakecloud-proxy
-/tmp/rmfakecloud-proxy install https://cloud.example.com --dry-run   # on the tablet: what would change
-/tmp/rmfakecloud-proxy install https://cloud.example.com
 ```
 
-`setcloud <url>` changes the address, `repair` puts the system files back after an OS update, `uninstall` points the
-tablet back at reMarkable's cloud, and `status` prints one line of what is in place. The last line of `install`,
-`repair` and `uninstall` is `rmfakecloud-proxy <what> restart=no|needed|done`, for scripts; `--no-restart` leaves
-any restart of the interface to the caller. The address must be `https://`: `--allow-http` takes `http://`, which
-sends the device token and every document across the network unencrypted. `proxy.yml` then records that choice
-(`allow_http: true`); the proxy refuses to run with an `http://` address that was not allowed this way, and `repair`
-refuses to carry one over, each with the command to run.
+On the tablet, as root:
 
-## What it changes on the tablet
+```sh
+/tmp/rmfakecloud-proxy install https://<server> --dry-run   # what would change; writes nothing
+/tmp/rmfakecloud-proxy install https://<server>
+/home/root/rmfakecloud/rmfakecloud-proxy status
+```
 
-- `/home/root/rmfakecloud/`: the binary, `proxy.yml`, `version.txt`, the certificate authority's certificate, and
-  the server certificate with its key. The authority can vouch only for the reMarkable cloud's names, and its own key
-  is never stored: it exists in memory while the server certificate is signed. A `ca.key` an earlier install left
-  (the original keeps one) is removed. Certificates last a little over two years; `install`, `repair` and `gencert`
-  make new ones when the kept ones end within 60 days or lack those limits (the original's do), and `status` says
-  `certs=renew` when that is due.
-- `/etc/systemd/system/rmfakecloud-proxy.service` and its enable link, a `# rmfake_start` ... `# rmfake_end` block in
-  `/etc/hosts`, the authority in `/usr/local/share/ca-certificates/ca.crt`, its `/etc/ssl/certs/ca.pem` link, and the
-  authority added to `/etc/ssl/certs/ca-certificates.crt`. These are written so they survive a reboot. On the Paper
-  Pro family, where `/` is read-only and `/etc` is an overlay, they are written into the root partition from a
-  private mount namespace, without unmounting `/etc` (xovi's mounts stay) and without making `/` writable for
-  anything else.
-- The interface restarts only when the hosts block or the trusted authorities changed (a first install). Then every
-  document is first marked as not synced, as the original does, so the change of clouds deletes nothing.
+`<server>` is your own server's address. The first install restarts the interface once, so the tablet trusts the
+new certificates.
 
-## The proxy's log
+## Usage
 
-`journalctl -u rmfakecloud-proxy` shows lines such as `127.0.0.1:41234: TLS: received fatal alert: BadCertificate`.
-They are ordinary background: some program on the tablet checks certificates with a trust store of its own and
-refuses the proxy's (the Go proxy logged the same errors). They are logged at debug priority, so
-`journalctl -u rmfakecloud-proxy -p info` leaves them out. Other TLS errors keep the normal priority.
+| Command | Does |
+|---|---|
+| `install <url> [client-cert client-key]` | Installs or upgrades the proxy, its certificates and its service. |
+| `setcloud <url> [client-cert client-key]` | Changes your server's address; restarts the proxy, never the interface. |
+| `repair` | Writes the system files again after an OS update. |
+| `status` | One line: what is in place, and whether a repair is needed. |
+| `uninstall` | Removes everything and points the tablet back at reMarkable's cloud. |
+| `fixsync` | Marks every document as not synced (run with the interface stopped). |
+| `gencert` | Makes the certificates when they are missing or due. |
+| `version` | Prints the version. |
 
-## After an OS update
+`--dry-run` says what would change and changes nothing. `--no-restart` leaves an interface restart to the caller and
+says `restart=needed` instead. The address must be `https://`; `--allow-http` accepts `http://`, which sends your
+device token and documents unencrypted.
 
-An OS update installs a new root partition, which has none of the system files above: no hosts block, no authority
-in the trust store, no service. Until they are back the proxy does not run and the tablet's software tries
-reMarkable's own cloud with the tokens your server gave it, so syncing stops; nothing tells you on the tablet. Run
-`status` after every update: it says `repair=needed`, and `repair` writes the files again from what `/home` still
-holds. A tool that manages the tablet (for example rmfakecloud-rs's tablet link) can run `status` and say so.
+An upgrade over an earlier release keeps the certificates and the config and restarts only the proxy:
 
-## Going back to the original
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/upgrade-dark.svg">
+    <img src="docs/screenshots/upgrade.svg" width="100%"
+      alt="An upgrade from 0.1.0: only the binary and version.txt change, restart=no, and status says version=1.0.0">
+  </picture>
+</p>
 
-The original's proxy reads the same `-c proxy.yml` file, so putting its binary back at
-`/home/root/rmfakecloud/rmfakecloud-proxy` and restarting `rmfakecloud-proxy` is enough. Do not use `uninstall` for
-that: it removes the whole setup and deletes `/home/root/rmfakecloud`.
+After every OS update, run `status`. Until `repair` has run the tablet does not reach your server, and nothing on
+the tablet says so. On the tablet, `repair --dry-run` and the proxy's log look like this:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tablet-dark.svg">
+    <img src="docs/screenshots/tablet.svg" width="100%"
+      alt="On a Paper Pro Move: repair --dry-run finds everything in place, and the log shows BadCertificate lines">
+  </picture>
+</p>
+
+Lines such as `TLS: received fatal alert: BadCertificate` from `127.0.0.1` are normal background: some program on the
+tablet checks certificates with a trust store of its own and refuses the proxy's (the original Go proxy logged the
+same). Under systemd they are logged at debug priority, so `journalctl -u rmfakecloud-proxy -p info` leaves them out.
+
+## Configuration
+
+`install` writes `/home/root/rmfakecloud/proxy.yml`, which the service runs with (`rmfakecloud-proxy -c proxy.yml`):
+
+```yaml
+# rmfakecloud-proxy settings; `rmfakecloud-proxy setcloud <url>` changes the upstream
+addr: "127.0.0.1:443"
+cert: "/home/root/rmfakecloud/proxy.bundle.crt"
+key: "/home/root/rmfakecloud/proxy.key"
+upstream: "https://cloud.example.com"
+```
+
+`client_cert` and `client_key` add a client certificate for your server, and `allow_http: true` records
+`--allow-http`. Change the address with `setcloud` rather than by hand. The proxy also accepts the original's flags
+(`-addr`, `-cert`, `-key`, `-client-cert`, `-client-key`, `<url>`), so the original's service file keeps working.
+
+## Documentation
+
+| Document | For |
+|---|---|
+| [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | Every file it writes, OS updates, going back to the original |
+| [CHANGELOG.md](CHANGELOG.md) | Changes per version |
+| [CLAUDE.md](CLAUDE.md) | The design, and what is proven where |
+
+## Building from source
+
+Rust stable. `scripts/check.sh` runs the lint, clippy and the unit tests; `scripts/build.sh` makes the static
+binaries with `SHA256SUMS` (CI runs it, with Ubuntu's cross compilers).
+
+## Contributing
+
+Found a bug? Open an [issue](https://github.com/MaymiPR/rmfakecloud-proxy-rs/issues) with the version, your tablet's
+model and software, and the output of `status`. To change the code, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security
 
-**What it does.** It runs as root, writes the system files listed above, and adds a certificate authority of its own
-to the tablet's trust store so the tablet accepts the proxy for reMarkable's cloud names. The proxy listens on the
-tablet's loopback address only and passes everything on to the one server you named.
+**What it does.** It runs as root, writes the system files in [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md), and adds
+a certificate authority of its own to the tablet's trust store, limited to the reMarkable cloud's names. The proxy
+listens on the tablet's loopback address only and passes everything on to the one server you named.
 
-**What it does not.** After a reMarkable OS update the system files are gone until `repair` writes them again, and
-until then the tablet does not reach your server.
+**What it does not.** After an OS update the system files are gone until `repair` writes them again; until then the
+tablet does not reach your server.
 
-**What you do.** Check each download against `SHA256SUMS`, and run `status` after every OS update.
+**What you do.** Check each download against `SHA256SUMS` (and its attestation), use an `https://` address, and run
+`status` after every OS update.
 
 A way to make it write outside the files it names, or read or change what it passes on, is a security bug: please
 report it privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
 
-## Credits
+## License
 
-The behaviour follows [ddvk/rmfakecloud-proxy](https://github.com/ddvk/rmfakecloud-proxy) (MIT): the host names, the
-certificate's names and the installer's paths are kept so the two tools can replace each other. The code here is
-written anew in Rust.
-
-## Licence
-
-[AGPL-3.0](LICENSE).
+rmfakecloud-proxy-rs is free software under the [GNU Affero General Public License v3](LICENSE). It follows
+[ddvk/rmfakecloud-proxy](https://github.com/ddvk/rmfakecloud-proxy) (MIT); the code here is written anew in Rust.

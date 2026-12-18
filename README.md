@@ -21,6 +21,8 @@ Releases carry `rmfakecloud-proxy-<version>-aarch64` (Paper Pro family) and `rmf
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
+# optional, with the GitHub CLI: shows that this repository's release workflow built the file
+gh attestation verify rmfakecloud-proxy-<version>-aarch64 --repo MaymiPR/rmfakecloud-proxy-rs
 scp rmfakecloud-proxy-<version>-aarch64 root@<tablet>:/tmp/rmfakecloud-proxy
 /tmp/rmfakecloud-proxy install https://cloud.example.com --dry-run   # on the tablet: what would change
 /tmp/rmfakecloud-proxy install https://cloud.example.com
@@ -62,6 +64,20 @@ holds. A tool that manages the tablet (for example rmfakecloud-rs's tablet link)
 The original's proxy reads the same `-c proxy.yml` file, so putting its binary back at
 `/home/root/rmfakecloud/rmfakecloud-proxy` and restarting `rmfakecloud-proxy` is enough. Do not use `uninstall` for
 that: it removes the whole setup and deletes `/home/root/rmfakecloud`.
+
+## Security
+
+**What it does.** It runs as root, writes the system files listed above, and adds a certificate authority of its own
+to the tablet's trust store so the tablet accepts the proxy for reMarkable's cloud names. The proxy listens on the
+tablet's loopback address only and passes everything on to the one server you named.
+
+**What it does not.** After a reMarkable OS update the system files are gone until `repair` writes them again, and
+until then the tablet does not reach your server.
+
+**What you do.** Check each download against `SHA256SUMS`, and run `status` after every OS update.
+
+A way to make it write outside the files it names, or read or change what it passes on, is a security bug: please
+report it privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
 
 ## Credits
 

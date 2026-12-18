@@ -13,6 +13,13 @@ and where it differs.
 Tests run on a computer without a tablet. A change to what the binary does on the tablet is tried on a tablet before
 a release.
 
+## Security fixes
+
+A fix for a reported weakness follows the project's
+[security fix flow](https://github.com/MaymiPR/rmfakecloud-rs/blob/main/CONTRIBUTING.md#security-fixes):
+a draft advisory, neutral branch and pull request titles, the release, then the advisory. Never describe an unfixed
+weakness in a public issue, pull request, commit message or CHANGELOG entry.
+
 ## Building for the tablet
 
 `scripts/build.sh` builds the static binaries (`aarch64-unknown-linux-musl`, `armv7-unknown-linux-musleabihf`)
@@ -28,3 +35,6 @@ the binaries and publishes them with `SHA256SUMS`. Only the maintainer pushes ta
 
 - The local check reports the tablet build as `build=ci` instead of incomplete when the musl targets or cross
   compilers are missing, because the maintainer's computer builds the tablet binaries through CI only.
+- The local check reports the dependency check as `deny=ci` when `cargo-deny` is not installed, because the
+  maintainer's computer gets no tools installed for the checks; CI builds it at a fixed version and runs it.
+- CI also runs once a week, because an advisory can be published against a dependency without any change here.

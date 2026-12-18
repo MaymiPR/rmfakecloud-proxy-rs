@@ -10,3 +10,7 @@ host names, addresses, device ids and tokens.
 
 Fixes go into `main` and the next release; only the newest release is supported. Releases are published on this
 repository's Releases page with a `SHA256SUMS` file; no other download location is the project's.
+
+After a report: an answer within 7 days, and a fix or a plan within 30. A fix is released before its details are
+made public; the advisory then names the fixed version and credits the reporter, if they want that. How a fix is
+made is in [CONTRIBUTING.md](https://github.com/MaymiPR/rmfakecloud-rs/blob/main/CONTRIBUTING.md#security-fixes).

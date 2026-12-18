@@ -19,7 +19,11 @@ use std::path::{Path, PathBuf};
 /// A change to one file, given by its absolute path on the tablet.
 pub enum Op<'a> {
     /// The file holds exactly these bytes, with this mode.
-    Put { path: &'a str, data: Vec<u8>, mode: u32 },
+    Put {
+        path: &'a str,
+        data: Vec<u8>,
+        mode: u32,
+    },
     /// The path is a symbolic link to this target.
     Link { path: &'a str, target: &'a str },
     /// The path does not exist.
@@ -27,13 +31,19 @@ pub enum Op<'a> {
     /// The file holds what `edit` makes of its current text (an empty text for a missing file); a result that is
     /// empty while the file is missing leaves it missing. (The same module serves xovi-tripletap-rs, which only puts,
     /// links and removes files.)
-    Edit { path: &'a str, edit: Box<dyn Fn(&str) -> String + Send + Sync + 'a> },
+    Edit {
+        path: &'a str,
+        edit: Box<dyn Fn(&str) -> String + Send + Sync + 'a>,
+    },
 }
 
 impl Op<'_> {
     pub fn path(&self) -> &str {
         match self {
-            Op::Put { path, .. } | Op::Link { path, .. } | Op::Remove { path } | Op::Edit { path, .. } => path,
+            Op::Put { path, .. }
+            | Op::Link { path, .. }
+            | Op::Remove { path }
+            | Op::Edit { path, .. } => path,
         }
     }
 }
@@ -78,7 +88,9 @@ pub fn apply(root: &Path, ops: &[Op], write: bool) -> io::Result<Vec<String>> {
 }
 
 fn put(at: &Path, data: &[u8], mode: u32, write: bool) -> io::Result<bool> {
-    let same = fs::symlink_metadata(at).map(|m| m.is_file()).unwrap_or(false)
+    let same = fs::symlink_metadata(at)
+        .map(|m| m.is_file())
+        .unwrap_or(false)
         && fs::read(at).map(|b| b == data).unwrap_or(false)
         && mode_of(at).map(|m| m == mode).unwrap_or(true);
     if same {
@@ -88,12 +100,18 @@ fn put(at: &Path, data: &[u8], mode: u32, write: bool) -> io::Result<bool> {
         if let Some(dir) = at.parent() {
             fs::create_dir_all(dir)?;
         }
-        let name = at.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = at
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let tmp = at.with_file_name(format!(".{name}.new"));
         fs::write(&tmp, data)?;
         set_mode(&tmp, mode)?;
         // a link or a directory in the way is replaced; rename alone would refuse a directory
-        if fs::symlink_metadata(at).map(|m| m.is_dir()).unwrap_or(false) {
+        if fs::symlink_metadata(at)
+            .map(|m| m.is_dir())
+            .unwrap_or(false)
+        {
             fs::remove_dir_all(at)?;
         }
         fs::rename(&tmp, at)?;
@@ -102,7 +120,10 @@ fn put(at: &Path, data: &[u8], mode: u32, write: bool) -> io::Result<bool> {
 }
 
 fn link(at: &Path, target: &str, write: bool) -> io::Result<bool> {
-    if fs::read_link(at).map(|t| t == Path::new(target)).unwrap_or(false) {
+    if fs::read_link(at)
+        .map(|t| t == Path::new(target))
+        .unwrap_or(false)
+    {
         return Ok(false);
     }
     if write {
@@ -130,7 +151,9 @@ fn remove(at: &Path, write: bool) -> io::Result<bool> {
 #[cfg(unix)]
 fn mode_of(at: &Path) -> Option<u32> {
     use std::os::unix::fs::PermissionsExt;
-    fs::metadata(at).ok().map(|m| m.permissions().mode() & 0o7777)
+    fs::metadata(at)
+        .ok()
+        .map(|m| m.permissions().mode() & 0o7777)
 }
 #[cfg(not(unix))]
 fn mode_of(_: &Path) -> Option<u32> {
@@ -151,7 +174,10 @@ fn symlink(target: &str, at: &Path) -> io::Result<()> {
 }
 #[cfg(not(unix))]
 fn symlink(_: &str, _: &Path) -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "symbolic links are made on the tablet only"))
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "symbolic links are made on the tablet only",
+    ))
 }
 
 /// One line of `/proc/.../mountinfo`: the mount point and whether this mount is read-only.
@@ -179,7 +205,10 @@ fn unescape(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'\\' && i + 3 < b.len() && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
+        if b[i] == b'\\'
+            && i + 3 < b.len()
+            && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c))
+        {
             out.push((b[i + 1] - b'0') * 64 + (b[i + 2] - b'0') * 8 + (b[i + 3] - b'0'));
             i += 4;
         } else {
@@ -199,8 +228,11 @@ pub fn etc_of(root: &str) -> String {
 pub fn over_etc(mounts: &[Mount], root: &str) -> Vec<String> {
     let etc = etc_of(root);
     let under = format!("{etc}/");
-    let mut points: Vec<String> =
-        mounts.iter().filter(|m| m.point == etc || m.point.starts_with(&under)).map(|m| m.point.clone()).collect();
+    let mut points: Vec<String> = mounts
+        .iter()
+        .filter(|m| m.point == etc || m.point.starts_with(&under))
+        .map(|m| m.point.clone())
+        .collect();
     points.sort_by(|a, b| b.len().cmp(&a.len()).then(b.cmp(a)));
     points.dedup();
     points
@@ -208,7 +240,12 @@ pub fn over_etc(mounts: &[Mount], root: &str) -> Vec<String> {
 
 /// Whether the mount at `root` is read-only: the last mount there wins.
 pub fn root_read_only(mounts: &[Mount], root: &str) -> bool {
-    mounts.iter().rev().find(|m| m.point == root).map(|m| m.read_only).unwrap_or(false)
+    mounts
+        .iter()
+        .rev()
+        .find(|m| m.point == root)
+        .map(|m| m.read_only)
+        .unwrap_or(false)
 }
 
 /// Whether a lasting change needs the private view: something is mounted on `etc`, or the root is read-only.
@@ -248,7 +285,10 @@ pub fn change_at(root: &str, ops: &[Op], write: bool) -> io::Result<Outcome> {
     let info = fs::read_to_string("/proc/self/mountinfo")?;
     if !needs_private_view(&mounts(&info), root) {
         let changed = apply(base, ops, write)?;
-        return Ok(Outcome { lasting: changed.clone(), running: changed });
+        return Ok(Outcome {
+            lasting: changed.clone(),
+            running: changed,
+        });
     }
     // what the running system will see change, read through the overlay before anything is written: a file the
     // overlay has not copied up is read from the lower layer, so after the lasting write it may already show the
@@ -297,18 +337,34 @@ mod private {
 
     /// Runs `f` on a thread of its own, in a private mount namespace where nothing is mounted on `/etc` and, when
     /// `writable`, the root partition is writable; the partition is read-only again afterwards when it was before.
-    pub fn in_private_view<R: Send>(root: &str, writable: bool, f: impl FnOnce() -> R + Send) -> io::Result<R> {
-        std::thread::scope(|s| s.spawn(move || -> io::Result<R> { inside(root, writable, f) }).join())
-            .map_err(|_| io::Error::other("the private view's thread panicked"))?
+    pub fn in_private_view<R: Send>(
+        root: &str,
+        writable: bool,
+        f: impl FnOnce() -> R + Send,
+    ) -> io::Result<R> {
+        std::thread::scope(|s| {
+            s.spawn(move || -> io::Result<R> { inside(root, writable, f) })
+                .join()
+        })
+        .map_err(|_| io::Error::other("the private view's thread panicked"))?
     }
 
     fn inside<R>(root_point: &str, writable: bool, f: impl FnOnce() -> R) -> io::Result<R> {
         // SAFETY: plain system calls on this thread with valid C strings; the namespace ends with the thread
         unsafe {
-            check(libc::unshare(libc::CLONE_NEWNS | libc::CLONE_FS), "unshare the mount namespace")?;
+            check(
+                libc::unshare(libc::CLONE_NEWNS | libc::CLONE_FS),
+                "unshare the mount namespace",
+            )?;
             let slash = c("/");
             check(
-                libc::mount(ptr::null(), slash.as_ptr(), ptr::null(), libc::MS_REC | libc::MS_PRIVATE, ptr::null()),
+                libc::mount(
+                    ptr::null(),
+                    slash.as_ptr(),
+                    ptr::null(),
+                    libc::MS_REC | libc::MS_PRIVATE,
+                    ptr::null(),
+                ),
                 "make the private view's mounts private",
             )?;
             // a mount can hide another at the same point, so this goes on until none is left
@@ -320,7 +376,10 @@ mod private {
                 }
                 for p in points {
                     let cp = c(&p);
-                    check(libc::umount2(cp.as_ptr(), libc::MNT_DETACH), &format!("detach {p} in the private view"))?;
+                    check(
+                        libc::umount2(cp.as_ptr(), libc::MNT_DETACH),
+                        &format!("detach {p} in the private view"),
+                    )?;
                 }
             }
             let info = std::fs::read_to_string("/proc/thread-self/mountinfo")?;
@@ -328,7 +387,13 @@ mod private {
             let root = c(root_point);
             if writable && was_read_only {
                 check(
-                    libc::mount(ptr::null(), root.as_ptr(), ptr::null(), libc::MS_REMOUNT, ptr::null()),
+                    libc::mount(
+                        ptr::null(),
+                        root.as_ptr(),
+                        ptr::null(),
+                        libc::MS_REMOUNT,
+                        ptr::null(),
+                    ),
                     "make the root partition writable",
                 )?;
             }
@@ -336,7 +401,13 @@ mod private {
             if writable && was_read_only {
                 libc::sync();
                 if let Err(e) = check(
-                    libc::mount(ptr::null(), root.as_ptr(), ptr::null(), libc::MS_REMOUNT | libc::MS_RDONLY, ptr::null()),
+                    libc::mount(
+                        ptr::null(),
+                        root.as_ptr(),
+                        ptr::null(),
+                        libc::MS_REMOUNT | libc::MS_RDONLY,
+                        ptr::null(),
+                    ),
                     "make the root partition read-only again",
                 ) {
                     eprintln!("warning: {e}; it is read-only again after the next restart");
@@ -369,15 +440,31 @@ mod tests {
     fn reads_the_mounts_of_a_paper_pro_and_of_a_remarkable_2() {
         let pro = mounts(PRO);
         assert!(root_read_only(&pro, "/"));
-        assert_eq!(over_etc(&pro, "/"), ["/etc/systemd/system/xochitl.service.d", "/etc/dropbear", "/etc"]);
+        assert_eq!(
+            over_etc(&pro, "/"),
+            [
+                "/etc/systemd/system/xochitl.service.d",
+                "/etc/dropbear",
+                "/etc"
+            ]
+        );
         assert!(needs_private_view(&pro, "/"));
         assert!(!needs_private_view(&pro, "/home"));
         assert_eq!(etc_of("/"), "/etc");
         assert_eq!(etc_of("/tmp/r/"), "/tmp/r/etc");
         assert_eq!(pro.last().unwrap().point, "/my dir");
         let rm2 = mounts(RM2);
-        assert!(!root_read_only(&rm2, "/") && over_etc(&rm2, "/").is_empty() && !needs_private_view(&rm2, "/"));
-        assert!(in_etc("/etc/hosts") && in_etc("/etc") && !in_etc("/etcetera") && !in_etc("/usr/local/x"));
+        assert!(
+            !root_read_only(&rm2, "/")
+                && over_etc(&rm2, "/").is_empty()
+                && !needs_private_view(&rm2, "/")
+        );
+        assert!(
+            in_etc("/etc/hosts")
+                && in_etc("/etc")
+                && !in_etc("/etcetera")
+                && !in_etc("/usr/local/x")
+        );
     }
 
     fn tree() -> (PathBuf, impl Drop) {
@@ -387,7 +474,10 @@ mod tests {
                 let _ = fs::remove_dir_all(&self.0);
             }
         }
-        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let dir = std::env::temp_dir().join(format!("persist-test-{}-{n}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         (dir.clone(), Gone(dir))
@@ -397,25 +487,43 @@ mod tests {
     fn applies_each_kind_of_change_once_and_says_what_changed() {
         let (root, _gone) = tree();
         let ops = vec![
-            Op::Put { path: "/etc/systemd/system/a.service", data: b"[Unit]\n".to_vec(), mode: 0o644 },
-            Op::Edit { path: "/etc/hosts", edit: Box::new(|old: &str| format!("{old}127.0.0.1 x\n")) },
+            Op::Put {
+                path: "/etc/systemd/system/a.service",
+                data: b"[Unit]\n".to_vec(),
+                mode: 0o644,
+            },
+            Op::Edit {
+                path: "/etc/hosts",
+                edit: Box::new(|old: &str| format!("{old}127.0.0.1 x\n")),
+            },
             Op::Remove { path: "/etc/gone" },
         ];
         fs::create_dir_all(root.join("etc")).unwrap();
         fs::write(root.join("etc/hosts"), "127.0.0.1 localhost\n").unwrap();
         fs::write(root.join("etc/gone"), "x").unwrap();
         // a dry run changes nothing and says everything would change
-        assert_eq!(apply(&root, &ops, false).unwrap(), ["/etc/systemd/system/a.service", "/etc/hosts", "/etc/gone"]);
+        assert_eq!(
+            apply(&root, &ops, false).unwrap(),
+            ["/etc/systemd/system/a.service", "/etc/hosts", "/etc/gone"]
+        );
         assert!(root.join("etc/gone").exists());
         assert_eq!(apply(&root, &ops, true).unwrap().len(), 3);
-        assert_eq!(fs::read_to_string(root.join("etc/hosts")).unwrap(), "127.0.0.1 localhost\n127.0.0.1 x\n");
+        assert_eq!(
+            fs::read_to_string(root.join("etc/hosts")).unwrap(),
+            "127.0.0.1 localhost\n127.0.0.1 x\n"
+        );
         assert!(!root.join("etc/gone").exists());
         // an edit that is not idempotent still changes; the put and remove hold
         let again = apply(&root, &ops[..1], true).unwrap();
         assert!(again.is_empty());
-        assert!(apply(&root, &[Op::Remove { path: "/etc/gone" }], true).unwrap().is_empty());
+        assert!(apply(&root, &[Op::Remove { path: "/etc/gone" }], true)
+            .unwrap()
+            .is_empty());
         // an edit to nothing of a missing file leaves it missing
-        let none = [Op::Edit { path: "/etc/none", edit: Box::new(|_: &str| String::new()) }];
+        let none = [Op::Edit {
+            path: "/etc/none",
+            edit: Box::new(|_: &str| String::new()),
+        }];
         assert!(apply(&root, &none, true).unwrap().is_empty() && !root.join("etc/none").exists());
     }
 
@@ -424,13 +532,27 @@ mod tests {
     fn links_and_modes_hold() {
         let (root, _gone) = tree();
         let ops = vec![
-            Op::Link { path: "/etc/x.wants/a.service", target: "/etc/a.service" },
-            Op::Put { path: "/bin/tool", data: b"#!/bin/sh\n".to_vec(), mode: 0o755 },
+            Op::Link {
+                path: "/etc/x.wants/a.service",
+                target: "/etc/a.service",
+            },
+            Op::Put {
+                path: "/bin/tool",
+                data: b"#!/bin/sh\n".to_vec(),
+                mode: 0o755,
+            },
         ];
         assert_eq!(apply(&root, &ops, true).unwrap().len(), 2);
-        assert_eq!(fs::read_link(root.join("etc/x.wants/a.service")).unwrap(), Path::new("/etc/a.service"));
+        assert_eq!(
+            fs::read_link(root.join("etc/x.wants/a.service")).unwrap(),
+            Path::new("/etc/a.service")
+        );
         assert!(apply(&root, &ops, true).unwrap().is_empty());
-        let other = [Op::Put { path: "/bin/tool", data: b"#!/bin/sh\n".to_vec(), mode: 0o700 }];
+        let other = [Op::Put {
+            path: "/bin/tool",
+            data: b"#!/bin/sh\n".to_vec(),
+            mode: 0o700,
+        }];
         assert_eq!(apply(&root, &other, true).unwrap(), ["/bin/tool"]);
     }
 
@@ -442,17 +564,34 @@ mod tests {
     fn lasting_and_running_writes_on_a_real_overlay() {
         let root = std::env::var("PERSIST_TEST_ROOT").expect("run through tests/overlay.sh");
         let ops = vec![
-            Op::Put { path: "/etc/systemd/system/t.service", data: b"[Unit]\n".to_vec(), mode: 0o644 },
-            Op::Link { path: "/etc/systemd/system/multi-user.target.wants/t.service", target: "/etc/systemd/system/t.service" },
-            Op::Edit { path: "/etc/hosts", edit: Box::new(|old: &str| format!("{old}127.0.0.1 t.example\n")) },
+            Op::Put {
+                path: "/etc/systemd/system/t.service",
+                data: b"[Unit]\n".to_vec(),
+                mode: 0o644,
+            },
+            Op::Link {
+                path: "/etc/systemd/system/multi-user.target.wants/t.service",
+                target: "/etc/systemd/system/t.service",
+            },
+            Op::Edit {
+                path: "/etc/hosts",
+                edit: Box::new(|old: &str| format!("{old}127.0.0.1 t.example\n")),
+            },
             Op::Remove { path: "/etc/gone" },
-            Op::Put { path: "/usr/local/t.crt", data: b"t\n".to_vec(), mode: 0o644 },
+            Op::Put {
+                path: "/usr/local/t.crt",
+                data: b"t\n".to_vec(),
+                mode: 0o644,
+            },
         ];
         // no dry run first: nothing has read these files through the overlay before the write, as on a first install
         let out = change_at(&root, &ops, true).unwrap();
         assert_eq!(out.lasting.len(), 5, "{out:?}");
         assert_eq!(out.running.len(), 5, "{out:?}");
-        assert!(out.running.iter().any(|p| p == "/etc/hosts"), "the running hosts file counts as changed: {out:?}");
+        assert!(
+            out.running.iter().any(|p| p == "/etc/hosts"),
+            "the running hosts file counts as changed: {out:?}"
+        );
         let again = change_at(&root, &ops[..2], false).unwrap();
         assert!(!again.changed(), "{again:?}");
     }

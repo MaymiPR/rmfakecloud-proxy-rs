@@ -17,7 +17,9 @@ All notable changes to this project are documented here. The format follows
 - The certificate authority vouches only for the reMarkable cloud's names, and its key is never stored; a `ca.key`
   from an earlier install is removed. Certificates last a little over two years and are made anew by `install`,
   `repair` and `gencert` when due (`status` says `certs=renew`).
-- `install` and `setcloud` take an `http://` address only with `--allow-http`.
+- `install`, `setcloud` and `repair` take an `http://` address only with `--allow-http`, which `proxy.yml` then
+  records (`allow_http: true`); the proxy refuses to run with an `http://` address the file or its command line does
+  not allow, and says what to run.
 - An interface restart always ends with the interface running; `fixsync` goes on past a document it cannot change.
 - Static binaries for the Paper Pro family (`aarch64`) and reMarkable 1 and 2 (`armv7`), with `SHA256SUMS`.
 - Release files carry a build provenance attestation, so `gh attestation verify` shows that this repository's

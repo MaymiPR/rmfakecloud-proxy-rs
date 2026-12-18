@@ -4,9 +4,16 @@ use crate::config::Config;
 use crate::persist::Op;
 use crate::system::*;
 
-/// The settings an install writes: listen on the tablet's own address, the certificates in the home partition.
-pub fn install_config(upstream: &str, client_cert: &str, client_key: &str) -> Config {
+/// The settings an install writes: listen on the tablet's own address, the certificates in the home partition;
+/// `allow_http` is kept only for an `http://` upstream.
+pub fn install_config(
+    upstream: &str,
+    client_cert: &str,
+    client_key: &str,
+    allow_http: bool,
+) -> Config {
     Config {
+        allow_http: allow_http && upstream.starts_with("http://"),
         addr: "127.0.0.1:443".into(),
         cert: BUNDLE.into(),
         key: KEY.into(),
@@ -14,6 +21,20 @@ pub fn install_config(upstream: &str, client_cert: &str, client_key: &str) -> Co
         client_cert: client_cert.into(),
         client_key: client_key.into(),
     }
+}
+
+/// `repair` keeps an `http://` address only when it was allowed, in the config or with `--allow-http` now; else it
+/// says what to run.
+pub fn repair_refuses_http(cfg: &Config, from: &str) -> Result<(), String> {
+    if cfg.upstream.starts_with("http://") && !cfg.allow_http {
+        return Err(format!(
+            "{from} names {}: {}; refused. Run `rmfakecloud-proxy repair --allow-http` to keep it, or \
+             `rmfakecloud-proxy install https://<your server>`",
+            cfg.upstream,
+            crate::config::PLAIN_HTTP
+        ));
+    }
+    Ok(())
 }
 
 /// A client certificate or key named as the original names them: a bare name is a file in the proxy's directory.
@@ -29,11 +50,28 @@ pub fn in_dir(name: &str) -> String {
 /// leaves the trust bundle.
 pub fn system_ops<'a>(ca: &'a str, old_ca: Option<&'a str>) -> Vec<Op<'a>> {
     vec![
-        Op::Put { path: UNIT, data: UNIT_TEXT.as_bytes().to_vec(), mode: 0o644 },
-        Op::Link { path: WANTS, target: UNIT },
-        Op::Edit { path: HOSTS_FILE, edit: Box::new(|h: &str| with_hosts_block(h)) },
-        Op::Put { path: LOCAL_CA, data: ca.as_bytes().to_vec(), mode: 0o644 },
-        Op::Link { path: LOCAL_CA_LINK, target: LOCAL_CA_LINK_TARGET },
+        Op::Put {
+            path: UNIT,
+            data: UNIT_TEXT.as_bytes().to_vec(),
+            mode: 0o644,
+        },
+        Op::Link {
+            path: WANTS,
+            target: UNIT,
+        },
+        Op::Edit {
+            path: HOSTS_FILE,
+            edit: Box::new(|h: &str| with_hosts_block(h)),
+        },
+        Op::Put {
+            path: LOCAL_CA,
+            data: ca.as_bytes().to_vec(),
+            mode: 0o644,
+        },
+        Op::Link {
+            path: LOCAL_CA_LINK,
+            target: LOCAL_CA_LINK_TARGET,
+        },
         Op::Edit {
             path: TRUST_BUNDLE,
             edit: Box::new(move |b: &str| {
@@ -52,12 +90,20 @@ pub fn removal_ops(ca: Option<&str>) -> Vec<Op<'_>> {
     let mut ops = vec![
         Op::Remove { path: WANTS },
         Op::Remove { path: UNIT },
-        Op::Edit { path: HOSTS_FILE, edit: Box::new(|h: &str| without_hosts_block(h)) },
-        Op::Remove { path: LOCAL_CA_LINK },
+        Op::Edit {
+            path: HOSTS_FILE,
+            edit: Box::new(|h: &str| without_hosts_block(h)),
+        },
+        Op::Remove {
+            path: LOCAL_CA_LINK,
+        },
         Op::Remove { path: LOCAL_CA },
     ];
     if let Some(ca) = ca {
-        ops.push(Op::Edit { path: TRUST_BUNDLE, edit: Box::new(move |b: &str| without_ca(b, ca)) });
+        ops.push(Op::Edit {
+            path: TRUST_BUNDLE,
+            edit: Box::new(move |b: &str| without_ca(b, ca)),
+        });
     }
     ops
 }
@@ -65,19 +111,27 @@ pub fn removal_ops(ca: Option<&str>) -> Vec<Op<'_>> {
 /// Whether the interface must restart to see a change: the names it resolves or the authorities it trusts changed,
 /// lastingly or in the running system (on a first install the overlay may show the lasting change at once).
 pub fn interface_must_restart(out: &crate::persist::Outcome) -> bool {
-    out.lasting.iter().chain(&out.running).any(|p| p == HOSTS_FILE || p == TRUST_BUNDLE)
+    out.lasting
+        .iter()
+        .chain(&out.running)
+        .any(|p| p == HOSTS_FILE || p == TRUST_BUNDLE)
 }
 
 /// Whether the documents must be marked unsynced first: the names the interface resolves changed, so it is about to
 /// meet another cloud.
 pub fn must_clear_synced(out: &crate::persist::Outcome) -> bool {
-    out.lasting.iter().chain(&out.running).any(|p| p == HOSTS_FILE)
+    out.lasting
+        .iter()
+        .chain(&out.running)
+        .any(|p| p == HOSTS_FILE)
 }
 
 /// A document's metadata with its synced flag cleared, so a change of clouds deletes nothing: the next sync uploads
 /// it instead of taking the new cloud's missing copy as a deletion.
 pub fn unsynced(metadata: &str) -> String {
-    metadata.replace("\"synced\": true", "\"synced\": false").replace("\"synced\":true", "\"synced\":false")
+    metadata
+        .replace("\"synced\": true", "\"synced\": false")
+        .replace("\"synced\":true", "\"synced\":false")
 }
 
 /// Marks every `*.metadata` in `dir` unsynced, each through a temporary file and a rename. A file that cannot be
@@ -85,7 +139,9 @@ pub fn unsynced(metadata: &str) -> String {
 pub fn unsync_dir(dir: &std::path::Path) -> (usize, Vec<String>) {
     let mut changed = 0;
     let mut failed = Vec::new();
-    let Ok(entries) = std::fs::read_dir(dir) else { return (0, failed) };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return (0, failed);
+    };
     for e in entries.flatten() {
         let p = e.path();
         if p.extension().and_then(|x| x.to_str()) != Some("metadata") {
@@ -246,7 +302,10 @@ mod linux {
     const DOCUMENTS: &str = "/home/root/.local/share/remarkable/xochitl";
 
     fn systemctl(args: &[&str]) -> Result<(), String> {
-        let st = Command::new("systemctl").args(args).status().map_err(|e| format!("systemctl: {e}"))?;
+        let st = Command::new("systemctl")
+            .args(args)
+            .status()
+            .map_err(|e| format!("systemctl: {e}"))?;
         if st.success() {
             Ok(())
         } else {
@@ -255,12 +314,21 @@ mod linux {
     }
 
     fn quiet(args: &[&str]) -> bool {
-        Command::new("systemctl").args(args).output().map(|o| o.status.success()).unwrap_or(false)
+        Command::new("systemctl")
+            .args(args)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
     }
 
     fn write_home(path: &str, data: &[u8], mode: u32, o: &Options) -> Result<(), String> {
-        let op = [persist::Op::Put { path, data: data.to_vec(), mode }];
-        let changed = persist::apply(Path::new("/"), &op, !o.dry).map_err(|e| format!("{path}: {e}"))?;
+        let op = [persist::Op::Put {
+            path,
+            data: data.to_vec(),
+            mode,
+        }];
+        let changed =
+            persist::apply(Path::new("/"), &op, !o.dry).map_err(|e| format!("{path}: {e}"))?;
         if !changed.is_empty() {
             println!("{}: {path}", if o.dry { "would write" } else { "wrote" });
         }
@@ -282,8 +350,11 @@ mod linux {
 
     /// Whether the kept certificates can stay: good by [`certs::still_good`], and the key belongs to the bundle.
     fn kept_certs_good() -> bool {
-        let (Ok(ca), Ok(bundle)) = (fs::read_to_string(CA_CERT), fs::read_to_string(BUNDLE)) else { return false };
-        certs::still_good(&ca, &bundle, time::OffsetDateTime::now_utc()) && crate::serve::key_matches(BUNDLE, KEY)
+        let (Ok(ca), Ok(bundle)) = (fs::read_to_string(CA_CERT), fs::read_to_string(BUNDLE)) else {
+            return false;
+        };
+        certs::still_good(&ca, &bundle, time::OffsetDateTime::now_utc())
+            && crate::serve::key_matches(BUNDLE, KEY)
     }
 
     /// The certificates in the home partition: kept when they are good, else made anew. The authority's key is
@@ -301,7 +372,9 @@ mod linux {
             return fs::read_to_string(CA_CERT).map_err(|e| format!("{CA_CERT}: {e}"));
         }
         if Path::new(CA_CERT).exists() {
-            println!("the certificates are made anew: the kept ones lack the name limits or end soon");
+            println!(
+                "the certificates are made anew: the kept ones lack the name limits or end soon"
+            );
         }
         let m = certs::generate(time::OffsetDateTime::now_utc())?;
         // the key last: until it is written, the bundle and key on disk do not match, and a run again redoes them
@@ -317,13 +390,17 @@ mod linux {
 
     impl Interface for Xochitl {
         fn stop(&mut self) {
-            let _ = Command::new("systemctl").args(["stop", "xochitl.service"]).status();
+            let _ = Command::new("systemctl")
+                .args(["stop", "xochitl.service"])
+                .status();
         }
         fn clear_synced(&mut self) -> Result<(), String> {
             fixsync()
         }
         fn reset_failed(&mut self) {
-            let _ = Command::new("systemctl").args(["reset-failed", "xochitl.service"]).status();
+            let _ = Command::new("systemctl")
+                .args(["reset-failed", "xochitl.service"])
+                .status();
         }
         fn start_with_mods(&mut self) -> Option<Result<(), String>> {
             if !Path::new(XOVI_START).exists() {
@@ -356,7 +433,10 @@ mod linux {
         let clear = must_clear_synced(&out);
         if o.dry {
             println!("would run: systemctl daemon-reload; systemctl restart {UNIT_NAME}");
-            println!("{what}: dry run, restart={}", if restart { "needed" } else { "no" });
+            println!(
+                "{what}: dry run, restart={}",
+                if restart { "needed" } else { "no" }
+            );
             return Ok(());
         }
         systemctl(&["daemon-reload"])?;
@@ -392,19 +472,34 @@ mod linux {
         Ok(())
     }
 
-    pub fn install(url: &str, client_cert: &str, client_key: &str, o: &Options) -> Result<(), String> {
+    pub fn install(
+        url: &str,
+        client_cert: &str,
+        client_key: &str,
+        o: &Options,
+    ) -> Result<(), String> {
         check_upstream(url, o)?;
         copy_self(o)?;
         let ca = ensure_certs(o)?;
-        let cfg = install_config(url, &in_dir(client_cert), &in_dir(client_key));
+        let cfg = install_config(url, &in_dir(client_cert), &in_dir(client_key), o.allow_http);
         write_home(CONFIG, config::to_yaml(&cfg).as_bytes(), 0o644, o)?;
-        write_home(VERSION_FILE, format!("{}\n", env!("CARGO_PKG_VERSION")).as_bytes(), 0o644, o)?;
+        write_home(
+            VERSION_FILE,
+            format!("{}\n", env!("CARGO_PKG_VERSION")).as_bytes(),
+            0o644,
+            o,
+        )?;
         apply_system(&ca, o, "installed")
     }
 
-    pub fn setcloud(url: &str, client_cert: &str, client_key: &str, o: &Options) -> Result<(), String> {
+    pub fn setcloud(
+        url: &str,
+        client_cert: &str,
+        client_key: &str,
+        o: &Options,
+    ) -> Result<(), String> {
         check_upstream(url, o)?;
-        let cfg = install_config(url, &in_dir(client_cert), &in_dir(client_key));
+        let cfg = install_config(url, &in_dir(client_cert), &in_dir(client_key), o.allow_http);
         write_home(CONFIG, config::to_yaml(&cfg).as_bytes(), 0o644, o)?;
         if o.dry {
             println!("would run: systemctl restart {UNIT_NAME}");
@@ -419,25 +514,41 @@ mod linux {
         if !Path::new(BIN).exists() {
             return Err(format!("{BIN} is not there: install first"));
         }
-        if !Path::new(CONFIG).exists() {
-            // a tablet the original installer set up: its unit names the address
-            let url = fs::read_to_string(UNIT).ok().and_then(|u| upstream_of_unit(&u)).ok_or_else(|| {
-                format!("{CONFIG} is not there and no unit names the cloud's address: run install <url> instead")
-            })?;
-            write_home(CONFIG, config::to_yaml(&install_config(&url, "", "")).as_bytes(), 0o644, o)?;
+        match fs::read_to_string(CONFIG) {
+            Err(_) => {
+                // a tablet the original installer set up: its unit names the address
+                let url = fs::read_to_string(UNIT).ok().and_then(|u| upstream_of_unit(&u)).ok_or_else(|| {
+                    format!("{CONFIG} is not there and no unit names the cloud's address: run install <url> instead")
+                })?;
+                let cfg = install_config(&url, "", "", o.allow_http);
+                repair_refuses_http(&cfg, "the service's unit")?;
+                write_home(CONFIG, config::to_yaml(&cfg).as_bytes(), 0o644, o)?;
+            }
+            Ok(text) => {
+                let mut cfg = Config::default();
+                config::apply_yaml(&mut cfg, &text).map_err(|e| format!("{CONFIG}: {e}"))?;
+                if o.allow_http && !cfg.allow_http && cfg.upstream.starts_with("http://") {
+                    cfg.allow_http = true;
+                    write_home(CONFIG, config::to_yaml(&cfg).as_bytes(), 0o644, o)?;
+                }
+                repair_refuses_http(&cfg, CONFIG)?;
+            }
         }
         let ca = ensure_certs(o)?;
         apply_system(&ca, o, "repaired")
     }
 
     pub fn uninstall(o: &Options) -> Result<(), String> {
-        let ca = fs::read_to_string(LOCAL_CA).ok().or_else(|| fs::read_to_string(CA_CERT).ok());
+        let ca = fs::read_to_string(LOCAL_CA)
+            .ok()
+            .or_else(|| fs::read_to_string(CA_CERT).ok());
         if o.dry {
             println!("would run: systemctl stop {UNIT_NAME}");
         } else {
             let _ = Command::new("systemctl").args(["stop", UNIT_NAME]).status();
         }
-        let out = persist::change(&removal_ops(ca.as_deref()), !o.dry).map_err(|e| format!("the system files: {e}"))?;
+        let out = persist::change(&removal_ops(ca.as_deref()), !o.dry)
+            .map_err(|e| format!("the system files: {e}"))?;
         report(o, &out);
         let restart = interface_must_restart(&out);
         if o.dry {
@@ -445,14 +556,19 @@ mod linux {
             if Path::new(DIR).exists() {
                 println!("would remove: {DIR}");
             }
-            println!("uninstall: dry run, restart={}", if restart { "needed" } else { "no" });
+            println!(
+                "uninstall: dry run, restart={}",
+                if restart { "needed" } else { "no" }
+            );
             return Ok(());
         }
         systemctl(&["daemon-reload"])?;
         let result = if !restart {
             "no"
         } else if o.no_restart {
-            println!("with the interface stopped, run fixsync from a copy of this binary outside {DIR}");
+            println!(
+                "with the interface stopped, run fixsync from a copy of this binary outside {DIR}"
+            );
             "needed"
         } else {
             restart_interface(true)?;
@@ -469,7 +585,8 @@ mod linux {
     pub fn status() -> Result<(), String> {
         let ca = fs::read_to_string(CA_CERT).unwrap_or_default();
         let installed = Path::new(BIN).exists() && !ca.is_empty();
-        let out = persist::change(&system_ops(&ca, None), false).map_err(|e| format!("the system files: {e}"))?;
+        let out = persist::change(&system_ops(&ca, None), false)
+            .map_err(|e| format!("the system files: {e}"))?;
         let active = quiet(&["is-active", "--quiet", UNIT_NAME]);
         println!(
             "{}",
@@ -494,7 +611,10 @@ mod linux {
         if failed.is_empty() {
             Ok(())
         } else {
-            Err(format!("{} documents could not be marked unsynced", failed.len()))
+            Err(format!(
+                "{} documents could not be marked unsynced",
+                failed.len()
+            ))
         }
     }
 
@@ -518,7 +638,10 @@ mod tests {
 
     #[cfg(unix)]
     fn tree() -> std::path::PathBuf {
-        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let dir = std::env::temp_dir().join(format!("setup-test-{}-{n}", std::process::id()));
         fs::create_dir_all(dir.join("etc/ssl/certs")).unwrap();
         fs::write(dir.join("etc/hosts"), "127.0.0.1 localhost\n").unwrap();
@@ -532,25 +655,63 @@ mod tests {
         let root = tree();
         let ops = system_ops(CA, Some(OLD));
         let changed = apply(&root, &ops, true).unwrap();
-        assert_eq!(changed, [UNIT, WANTS, HOSTS_FILE, LOCAL_CA, LOCAL_CA_LINK, TRUST_BUNDLE]);
-        let both = |c: &Vec<String>| crate::persist::Outcome { lasting: c.clone(), running: c.clone() };
+        assert_eq!(
+            changed,
+            [
+                UNIT,
+                WANTS,
+                HOSTS_FILE,
+                LOCAL_CA,
+                LOCAL_CA_LINK,
+                TRUST_BUNDLE
+            ]
+        );
+        let both = |c: &Vec<String>| crate::persist::Outcome {
+            lasting: c.clone(),
+            running: c.clone(),
+        };
         assert!(interface_must_restart(&both(&changed)));
         let bundle = fs::read_to_string(root.join("etc/ssl/certs/ca-certificates.crt")).unwrap();
-        assert_eq!(pem_bodies(&bundle), ["Q0FDQQ=="], "the old authority leaves, the new one comes");
-        assert!(has_hosts_block(&fs::read_to_string(root.join("etc/hosts")).unwrap()));
+        assert_eq!(
+            pem_bodies(&bundle),
+            ["Q0FDQQ=="],
+            "the old authority leaves, the new one comes"
+        );
+        assert!(has_hosts_block(
+            &fs::read_to_string(root.join("etc/hosts")).unwrap()
+        ));
         // again: nothing changes, so the interface is not restarted
         let again = apply(&root, &system_ops(CA, Some(CA)), true).unwrap();
         assert!(again.is_empty() && !interface_must_restart(&both(&again)));
         let removed = apply(&root, &removal_ops(Some(CA)), true).unwrap();
-        assert_eq!(removed, [WANTS, UNIT, HOSTS_FILE, LOCAL_CA_LINK, LOCAL_CA, TRUST_BUNDLE]);
-        assert_eq!(fs::read_to_string(root.join("etc/hosts")).unwrap(), "127.0.0.1 localhost\n");
-        assert_eq!(fs::read_to_string(root.join("etc/ssl/certs/ca-certificates.crt")).unwrap(), "");
+        assert_eq!(
+            removed,
+            [
+                WANTS,
+                UNIT,
+                HOSTS_FILE,
+                LOCAL_CA_LINK,
+                LOCAL_CA,
+                TRUST_BUNDLE
+            ]
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("etc/hosts")).unwrap(),
+            "127.0.0.1 localhost\n"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("etc/ssl/certs/ca-certificates.crt")).unwrap(),
+            ""
+        );
         let _ = fs::remove_dir_all(root);
     }
 
     fn outcome(lasting: &[&str], running: &[&str]) -> crate::persist::Outcome {
         let v = |l: &[&str]| l.iter().map(|p| p.to_string()).collect();
-        crate::persist::Outcome { lasting: v(lasting), running: v(running) }
+        crate::persist::Outcome {
+            lasting: v(lasting),
+            running: v(running),
+        }
     }
 
     #[test]
@@ -583,7 +744,11 @@ mod tests {
         }
         fn clear_synced(&mut self) -> Result<(), String> {
             self.ran.push("clear");
-            if self.fail_clear { Err("a document could not be written".into()) } else { Ok(()) }
+            if self.fail_clear {
+                Err("a document could not be written".into())
+            } else {
+                Ok(())
+            }
         }
         fn reset_failed(&mut self) {
             self.ran.push("reset");
@@ -592,41 +757,75 @@ mod tests {
             let ok = self.mods?;
             self.ran.push("mods");
             self.running = ok;
-            Some(if ok { Ok(()) } else { Err("xovi's start failed".into()) })
+            Some(if ok {
+                Ok(())
+            } else {
+                Err("xovi's start failed".into())
+            })
         }
         fn start_plain(&mut self) -> Result<(), String> {
             self.ran.push("plain");
             self.running = !self.fail_plain;
-            if self.fail_plain { Err("systemctl start failed".into()) } else { Ok(()) }
+            if self.fail_plain {
+                Err("systemctl start failed".into())
+            } else {
+                Ok(())
+            }
         }
     }
 
     #[test]
     fn a_failing_fixsync_still_ends_with_the_interface_running() {
-        let mut f = Fake { fail_clear: true, mods: Some(true), ..Default::default() };
+        let mut f = Fake {
+            fail_clear: true,
+            mods: Some(true),
+            ..Default::default()
+        };
         let e = restart_interface_with(&mut f, true).unwrap_err();
         assert!(f.running, "{:?}", f.ran);
-        assert!(e.contains("unsynced") && e.contains("the interface runs"), "{e}");
+        assert!(
+            e.contains("unsynced") && e.contains("the interface runs"),
+            "{e}"
+        );
         assert_eq!(f.ran, ["stop", "clear", "reset", "mods"]);
     }
 
     #[test]
     fn a_failing_mods_start_falls_back_to_a_plain_start() {
-        let mut f = Fake { mods: Some(false), ..Default::default() };
+        let mut f = Fake {
+            mods: Some(false),
+            ..Default::default()
+        };
         let e = restart_interface_with(&mut f, false).unwrap_err();
-        assert!(f.running && e.contains("xovi's start failed"), "{e} {:?}", f.ran);
+        assert!(
+            f.running && e.contains("xovi's start failed"),
+            "{e} {:?}",
+            f.ran
+        );
         assert_eq!(f.ran, ["stop", "reset", "mods", "reset", "plain"]);
-        let mut ok = Fake { mods: None, ..Default::default() };
+        let mut ok = Fake {
+            mods: None,
+            ..Default::default()
+        };
         restart_interface_with(&mut ok, true).unwrap();
         assert!(ok.running);
         assert_eq!(ok.ran, ["stop", "clear", "reset", "plain"]);
-        let mut dead = Fake { mods: Some(false), fail_plain: true, ..Default::default() };
-        assert!(restart_interface_with(&mut dead, false).unwrap_err().contains("did not start"));
+        let mut dead = Fake {
+            mods: Some(false),
+            fail_plain: true,
+            ..Default::default()
+        };
+        assert!(restart_interface_with(&mut dead, false)
+            .unwrap_err()
+            .contains("did not start"));
     }
 
     #[test]
     fn unsyncing_goes_past_a_file_it_cannot_read_and_leaves_no_temporary_file() {
-        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let dir = std::env::temp_dir().join(format!("unsync-test-{}-{n}", std::process::id()));
         std::fs::create_dir_all(dir.join("broken.metadata")).unwrap(); // a directory: reading it fails
         std::fs::write(dir.join("a.metadata"), "{\"synced\": true}").unwrap();
@@ -637,18 +836,60 @@ mod tests {
         assert_eq!(changed, 2);
         assert_eq!(failed.len(), 1, "{failed:?}");
         assert!(failed[0].contains("broken.metadata"));
-        assert_eq!(std::fs::read_to_string(dir.join("a.metadata")).unwrap(), "{\"synced\": false}");
-        assert_eq!(std::fs::read_to_string(dir.join("b.metadata")).unwrap(), "{\"synced\":false}");
-        assert_eq!(std::fs::read_to_string(dir.join("a.content")).unwrap(), "{\"synced\": true}");
-        let names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.metadata")).unwrap(),
+            "{\"synced\": false}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("b.metadata")).unwrap(),
+            "{\"synced\":false}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.content")).unwrap(),
+            "{\"synced\": true}"
+        );
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
         assert_eq!(names.len(), 5, "{names:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
+    fn repair_refuses_an_http_address_it_was_not_allowed() {
+        let old = install_config("http://192.0.2.1:3000", "", "", false);
+        let e = repair_refuses_http(&old, "the service's unit").unwrap_err();
+        assert!(
+            e.contains("the service's unit")
+                && e.contains("repair --allow-http")
+                && e.contains("install https://"),
+            "{e}"
+        );
+        assert!(repair_refuses_http(
+            &install_config("http://192.0.2.1:3000", "", "", true),
+            CONFIG
+        )
+        .is_ok());
+        assert!(repair_refuses_http(
+            &install_config("https://cloud.example.com", "", "", false),
+            CONFIG
+        )
+        .is_ok());
+        assert!(
+            !install_config("https://cloud.example.com", "", "", true).allow_http,
+            "kept only for http://"
+        );
+    }
+
+    #[test]
     fn the_install_config_and_names_in_the_directory() {
-        let c = install_config("https://cloud.example.com", "", "");
-        assert_eq!((c.addr.as_str(), c.cert.as_str(), c.key.as_str()), ("127.0.0.1:443", BUNDLE, KEY));
+        let c = install_config("https://cloud.example.com", "", "", false);
+        assert_eq!(
+            (c.addr.as_str(), c.cert.as_str(), c.key.as_str()),
+            ("127.0.0.1:443", BUNDLE, KEY)
+        );
         assert_eq!(in_dir("client.crt"), "/home/root/rmfakecloud/client.crt");
         assert_eq!(in_dir("/x/client.crt"), "/x/client.crt");
         assert_eq!(in_dir(""), "");
@@ -656,18 +897,36 @@ mod tests {
 
     #[test]
     fn clearing_the_synced_flag() {
-        assert_eq!(unsynced("{\n    \"synced\": true,\n    \"x\": 1\n}"), "{\n    \"synced\": false,\n    \"x\": 1\n}");
+        assert_eq!(
+            unsynced("{\n    \"synced\": true,\n    \"x\": 1\n}"),
+            "{\n    \"synced\": false,\n    \"x\": 1\n}"
+        );
         assert_eq!(unsynced("{\"synced\":true}"), "{\"synced\":false}");
         assert_eq!(unsynced("{\"synced\": false}"), "{\"synced\": false}");
     }
 
     #[test]
     fn the_status_line_says_when_a_repair_is_needed() {
-        let all = Found { installed: true, config: true, lasting: true, running: true, certs: true, active: true };
+        let all = Found {
+            installed: true,
+            config: true,
+            lasting: true,
+            running: true,
+            certs: true,
+            active: true,
+        };
         assert!(status_line(all).ends_with("system=yes certs=ok active=yes repair=no"));
-        let after_update = status_line(Found { lasting: false, running: false, active: false, ..all });
+        let after_update = status_line(Found {
+            lasting: false,
+            running: false,
+            active: false,
+            ..all
+        });
         assert!(after_update.contains("system=no") && after_update.ends_with("repair=needed"));
-        let old_certs = status_line(Found { certs: false, ..all });
+        let old_certs = status_line(Found {
+            certs: false,
+            ..all
+        });
         assert!(old_certs.contains("certs=renew") && old_certs.ends_with("repair=needed"));
         assert!(status_line(Found::default()).ends_with("repair=no"));
     }

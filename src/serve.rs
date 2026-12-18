@@ -61,7 +61,11 @@ impl Proxy {
     /// certificate for the upstream (mTLS); `extra_root` adds one more authority (the tests' own). The certificates
     /// the proxy itself shows (`cfg.cert`, its own authority among them) are left out of what it trusts upstream:
     /// the system's store holds that authority for the tablet's software, not for the proxy's way out.
-    pub fn new(upstream: Upstream, cfg: &Config, extra_root: Option<CertificateDer<'static>>) -> Result<Self, String> {
+    pub fn new(
+        upstream: Upstream,
+        cfg: &Config,
+        extra_root: Option<CertificateDer<'static>>,
+    ) -> Result<Self, String> {
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         let own: Vec<CertificateDer> = CertificateDer::pem_file_iter(&cfg.cert)
@@ -81,12 +85,19 @@ impl Proxy {
             let chain = CertificateDer::pem_file_iter(&cfg.client_cert)
                 .and_then(|it| it.collect::<Result<Vec<_>, _>>())
                 .map_err(|e| format!("{}: {e}", cfg.client_cert))?;
-            let key = PrivateKeyDer::from_pem_file(&cfg.client_key).map_err(|e| format!("{}: {e}", cfg.client_key))?;
-            builder.with_client_auth_cert(chain, key).map_err(|e| format!("the client certificate: {e}"))?
+            let key = PrivateKeyDer::from_pem_file(&cfg.client_key)
+                .map_err(|e| format!("{}: {e}", cfg.client_key))?;
+            builder
+                .with_client_auth_cert(chain, key)
+                .map_err(|e| format!("the client certificate: {e}"))?
         } else {
             builder.with_no_client_auth()
         };
-        let connector = hyper_rustls::HttpsConnectorBuilder::new().with_tls_config(tls).https_or_http().enable_http1().build();
+        let connector = hyper_rustls::HttpsConnectorBuilder::new()
+            .with_tls_config(tls)
+            .https_or_http()
+            .enable_http1()
+            .build();
         let client = Client::builder(TokioExecutor::new()).build(connector);
         Ok(Proxy { upstream, client })
     }
@@ -94,17 +105,32 @@ impl Proxy {
 
 /// Whether the private key in the file `key` belongs to the first certificate in the file `cert`.
 pub fn key_matches(cert: &str, key: &str) -> bool {
-    let Ok(chain) = CertificateDer::pem_file_iter(cert).and_then(|it| it.collect::<Result<Vec<_>, _>>()) else {
+    let Ok(chain) =
+        CertificateDer::pem_file_iter(cert).and_then(|it| it.collect::<Result<Vec<_>, _>>())
+    else {
         return false;
     };
-    let Ok(der) = PrivateKeyDer::from_pem_file(key) else { return false };
-    let Ok(signing) = provider().key_provider.load_private_key(der) else { return false };
-    !chain.is_empty() && rustls::sign::CertifiedKey::new(chain, signing).keys_match().is_ok()
+    let Ok(der) = PrivateKeyDer::from_pem_file(key) else {
+        return false;
+    };
+    let Ok(signing) = provider().key_provider.load_private_key(der) else {
+        return false;
+    };
+    !chain.is_empty()
+        && rustls::sign::CertifiedKey::new(chain, signing)
+            .keys_match()
+            .is_ok()
 }
 
 /// `certs` without any of `own`.
-fn without(certs: Vec<CertificateDer<'static>>, own: &[CertificateDer]) -> Vec<CertificateDer<'static>> {
-    certs.into_iter().filter(|c| !own.iter().any(|o| o.as_ref() == c.as_ref())).collect()
+fn without(
+    certs: Vec<CertificateDer<'static>>,
+    own: &[CertificateDer],
+) -> Vec<CertificateDer<'static>> {
+    certs
+        .into_iter()
+        .filter(|c| !own.iter().any(|o| o.as_ref() == c.as_ref()))
+        .collect()
 }
 
 /// Serves `listener` until `shutdown` resolves.
@@ -143,7 +169,10 @@ pub async fn serve(
                 async move { Ok::<_, Infallible>(forward(&proxy, req, peer).await) }
             });
             let builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
-            if let Err(e) = builder.serve_connection_with_upgrades(TokioIo::new(tls), service).await {
+            if let Err(e) = builder
+                .serve_connection_with_upgrades(TokioIo::new(tls), service)
+                .await
+            {
                 // a client that goes away mid-request is ordinary
                 let text = e.to_string();
                 if !text.contains("connection closed") && !text.contains("reset") {
@@ -155,11 +184,26 @@ pub async fn serve(
 }
 
 /// Headers that belong to one connection, not to the request: never passed on.
-const HOP: &[&str] =
-    &["connection", "keep-alive", "proxy-connection", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"];
+const HOP: &[&str] = &[
+    "connection",
+    "keep-alive",
+    "proxy-connection",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
 
 fn is_upgrade(h: &HeaderMap) -> bool {
-    h.get(CONNECTION).and_then(|v| v.to_str().ok()).map(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("upgrade"))).unwrap_or(false)
+    h.get(CONNECTION)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| {
+            v.split(',')
+                .any(|t| t.trim().eq_ignore_ascii_case("upgrade"))
+        })
+        .unwrap_or(false)
         && h.contains_key(UPGRADE)
 }
 
@@ -191,13 +235,21 @@ fn strip_hop(h: &mut HeaderMap, upgrade: bool) {
 }
 
 fn text(status: StatusCode, body: &str) -> Response<Body> {
-    let mut r = Response::new(Full::new(Bytes::from(body.to_string())).map_err(|never| match never {}).boxed());
+    let mut r = Response::new(
+        Full::new(Bytes::from(body.to_string()))
+            .map_err(|never| match never {})
+            .boxed(),
+    );
     *r.status_mut() = status;
     r
 }
 
 /// Passes one request on and its answer back.
-pub async fn forward(proxy: &Proxy, mut req: Request<Incoming>, peer: SocketAddr) -> Response<Body> {
+pub async fn forward(
+    proxy: &Proxy,
+    mut req: Request<Incoming>,
+    peer: SocketAddr,
+) -> Response<Body> {
     let upgrade = is_upgrade(req.headers());
     let from_client = upgrade.then(|| hyper::upgrade::on(&mut req));
     let (mut parts, body) = req.into_parts();
@@ -214,7 +266,12 @@ pub async fn forward(proxy: &Proxy, mut req: Request<Incoming>, peer: SocketAddr
         Ok(h) => {
             parts.headers.insert(HOST, h);
         }
-        Err(_) => return text(StatusCode::BAD_GATEWAY, "the upstream's address is not a valid Host"),
+        Err(_) => {
+            return text(
+                StatusCode::BAD_GATEWAY,
+                "the upstream's address is not a valid Host",
+            )
+        }
     }
     let ff = HeaderName::from_static("x-forwarded-for");
     let ip = peer.ip().to_string();
@@ -239,7 +296,11 @@ pub async fn forward(proxy: &Proxy, mut req: Request<Incoming>, peer: SocketAddr
             tokio::spawn(async move {
                 match (from_client.await, from_server.await) {
                     (Ok(c), Ok(s)) => {
-                        let _ = tokio::io::copy_bidirectional(&mut TokioIo::new(c), &mut TokioIo::new(s)).await;
+                        let _ = tokio::io::copy_bidirectional(
+                            &mut TokioIo::new(c),
+                            &mut TokioIo::new(s),
+                        )
+                        .await;
                     }
                     (c, s) => eprintln!("upgrade: client {:?}, server {:?}", c.err(), s.err()),
                 }
@@ -247,7 +308,12 @@ pub async fn forward(proxy: &Proxy, mut req: Request<Incoming>, peer: SocketAddr
         }
         let (mut parts, _) = resp.into_parts();
         strip_hop(&mut parts.headers, true);
-        return Response::from_parts(parts, http_body_util::Empty::new().map_err(|never| match never {}).boxed());
+        return Response::from_parts(
+            parts,
+            http_body_util::Empty::new()
+                .map_err(|never| match never {})
+                .boxed(),
+        );
     }
     let (mut parts, body) = resp.into_parts();
     strip_hop(&mut parts.headers, false);
@@ -256,16 +322,25 @@ pub async fn forward(proxy: &Proxy, mut req: Request<Incoming>, peer: SocketAddr
 
 /// Runs the proxy as configured until SIGTERM or SIGINT.
 pub fn run(cfg: Config) -> Result<(), String> {
-    let upstream = crate::config::read_upstream(&cfg.upstream)?;
+    let upstream = crate::config::running_upstream(&cfg)?;
     if !upstream.https {
-        eprintln!("warning: the upstream is {}: {}", cfg.upstream, crate::config::PLAIN_HTTP);
+        eprintln!(
+            "warning: the upstream is {}: {}",
+            cfg.upstream,
+            crate::config::PLAIN_HTTP
+        );
     }
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
     rt.block_on(async move {
         let tls = server_tls(&cfg.cert, &cfg.key)?;
         let proxy = Arc::new(Proxy::new(upstream, &cfg, None)?);
         let addr = crate::config::listen_addr(&cfg.addr);
-        let listener = TcpListener::bind(&addr).await.map_err(|e| format!("listen on {addr}: {e}"))?;
+        let listener = TcpListener::bind(&addr)
+            .await
+            .map_err(|e| format!("listen on {addr}: {e}"))?;
         println!(
             "rmfakecloud-proxy {} listening on {addr}, passing on to {}://{}{}",
             env!("CARGO_PKG_VERSION"),
@@ -280,7 +355,10 @@ pub fn run(cfg: Config) -> Result<(), String> {
 #[cfg(unix)]
 async fn stop_signal() {
     use tokio::signal::unix::{signal, SignalKind};
-    let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
+    let (Ok(mut term), Ok(mut int)) = (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+    ) else {
         return std::future::pending().await;
     };
     tokio::select! {
@@ -329,14 +407,26 @@ mod tests {
                             "{} {} host={} xff={} hop={}",
                             req.method(),
                             req.uri(),
-                            req.headers().get(HOST).map(|h| h.to_str().unwrap()).unwrap_or("-"),
-                            req.headers().get("x-forwarded-for").map(|h| h.to_str().unwrap()).unwrap_or("-"),
+                            req.headers()
+                                .get(HOST)
+                                .map(|h| h.to_str().unwrap())
+                                .unwrap_or("-"),
+                            req.headers()
+                                .get("x-forwarded-for")
+                                .map(|h| h.to_str().unwrap())
+                                .unwrap_or("-"),
                             req.headers().contains_key("keep-alive"),
                         );
                         let body = req.into_body().collect().await.unwrap().to_bytes();
-                        Ok(Response::new(Full::new(Bytes::from(format!("{line} body={}", String::from_utf8_lossy(&body))))))
+                        Ok(Response::new(Full::new(Bytes::from(format!(
+                            "{line} body={}",
+                            String::from_utf8_lossy(&body)
+                        )))))
                     });
-                    let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(tcp), svc).with_upgrades().await;
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(tcp), svc)
+                        .with_upgrades()
+                        .await;
                 });
             }
         });
@@ -348,8 +438,9 @@ mod tests {
         let mine = certs::generate(time::OffsetDateTime::now_utc()).unwrap();
         let other = certs::generate(time::OffsetDateTime::now_utc()).unwrap();
         let der = |pem: &str| CertificateDer::from_pem_slice(pem.as_bytes()).unwrap();
-        let own: Vec<CertificateDer> =
-            CertificateDer::pem_slice_iter(mine.bundle().as_bytes()).map(|c| c.unwrap()).collect();
+        let own: Vec<CertificateDer> = CertificateDer::pem_slice_iter(mine.bundle().as_bytes())
+            .map(|c| c.unwrap())
+            .collect();
         let kept = without(vec![der(&other.ca_cert), der(&mine.ca_cert)], &own);
         assert_eq!(kept, vec![der(&other.ca_cert)]);
     }
@@ -372,7 +463,9 @@ mod tests {
 
         // a client that trusts the authority, asking for a cloud name, over HTTP/1.1 and HTTP/2
         let mut roots = rustls::RootCertStore::empty();
-        roots.add(CertificateDer::from_pem_slice(m.ca_cert.as_bytes()).unwrap()).unwrap();
+        roots
+            .add(CertificateDer::from_pem_slice(m.ca_cert.as_bytes()).unwrap())
+            .unwrap();
         for alpn in [b"http/1.1".to_vec(), b"h2".to_vec()] {
             let mut cc = rustls::ClientConfig::builder_with_provider(provider())
                 .with_safe_default_protocol_versions()
@@ -381,24 +474,45 @@ mod tests {
                 .with_no_client_auth();
             cc.alpn_protocols = vec![alpn.clone()];
             let tcp = tokio::net::TcpStream::connect(at).await.unwrap();
-            let name = rustls::pki_types::ServerName::try_from("internal.cloud.remarkable.com").unwrap();
-            let tls = tokio_rustls::TlsConnector::from(Arc::new(cc)).connect(name, tcp).await.unwrap();
+            let name =
+                rustls::pki_types::ServerName::try_from("internal.cloud.remarkable.com").unwrap();
+            let tls = tokio_rustls::TlsConnector::from(Arc::new(cc))
+                .connect(name, tcp)
+                .await
+                .unwrap();
             let req = Request::post("https://internal.cloud.remarkable.com/sync/v3/root?x=1")
                 .header("keep-alive", "timeout=5")
                 .body(Full::new(Bytes::from("hello")))
                 .unwrap();
             let resp = if alpn == b"h2" {
-                let (mut s, conn) = hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(tls)).await.unwrap();
+                let (mut s, conn) =
+                    hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(tls))
+                        .await
+                        .unwrap();
                 tokio::spawn(conn);
                 s.send_request(req).await.unwrap()
             } else {
-                let (mut s, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls)).await.unwrap();
+                let (mut s, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
+                    .await
+                    .unwrap();
                 tokio::spawn(conn);
                 s.send_request(req).await.unwrap()
             };
             assert_eq!(resp.status(), 200);
-            let body = String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
-            assert_eq!(body, format!("POST /base/sync/v3/root?x=1 host={up} xff=127.0.0.1 hop=false body=hello"), "{alpn:?}");
+            let body = String::from_utf8(
+                resp.into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert_eq!(
+                body,
+                format!("POST /base/sync/v3/root?x=1 host={up} xff=127.0.0.1 hop=false body=hello"),
+                "{alpn:?}"
+            );
         }
 
         // an upgrade: bytes go both ways once the upstream switches protocols
@@ -409,8 +523,12 @@ mod tests {
             .with_no_client_auth();
         cc.alpn_protocols = vec![b"http/1.1".to_vec()];
         let tcp = tokio::net::TcpStream::connect(at).await.unwrap();
-        let name = rustls::pki_types::ServerName::try_from("internal.cloud.remarkable.com").unwrap();
-        let mut tls = tokio_rustls::TlsConnector::from(Arc::new(cc)).connect(name, tcp).await.unwrap();
+        let name =
+            rustls::pki_types::ServerName::try_from("internal.cloud.remarkable.com").unwrap();
+        let mut tls = tokio_rustls::TlsConnector::from(Arc::new(cc))
+            .connect(name, tcp)
+            .await
+            .unwrap();
         tls.write_all(b"GET /notifications/ws/json/1 HTTP/1.1\r\nHost: internal.cloud.remarkable.com\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
             .await
             .unwrap();
@@ -446,12 +564,24 @@ mod tests {
                 let proxy = proxy.clone();
                 async move { Ok::<_, Infallible>(forward(&proxy, req, peer).await) }
             });
-            let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(tcp), svc).await;
+            let _ = hyper::server::conn::http1::Builder::new()
+                .serve_connection(TokioIo::new(tcp), svc)
+                .await;
         });
         let tcp = tokio::net::TcpStream::connect(at).await.unwrap();
-        let (mut s, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp)).await.unwrap();
+        let (mut s, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
+            .await
+            .unwrap();
         tokio::spawn(conn);
-        let resp = s.send_request(Request::get("/x").header("host", "a").body(Full::new(Bytes::new())).unwrap()).await.unwrap();
+        let resp = s
+            .send_request(
+                Request::get("/x")
+                    .header("host", "a")
+                    .body(Full::new(Bytes::new()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(resp.status(), 502);
     }
 }

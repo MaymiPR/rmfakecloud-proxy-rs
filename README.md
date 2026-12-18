@@ -21,6 +21,8 @@ Releases carry `rmfakecloud-proxy-<version>-aarch64` (Paper Pro family) and `rmf
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
+# optional, with the GitHub CLI: shows that this repository's release workflow built the file
+gh attestation verify rmfakecloud-proxy-<version>-aarch64 --repo MaymiPR/rmfakecloud-proxy-rs
 scp rmfakecloud-proxy-<version>-aarch64 root@<tablet>:/tmp/rmfakecloud-proxy
 /tmp/rmfakecloud-proxy install https://cloud.example.com --dry-run   # on the tablet: what would change
 /tmp/rmfakecloud-proxy install https://cloud.example.com

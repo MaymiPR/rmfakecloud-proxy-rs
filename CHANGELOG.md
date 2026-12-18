@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
   files are written lastingly without unmounting `/etc`, the interface restarts only when the hosts block or the
   trusted authorities change (`--no-restart` leaves it to the caller), and certificates the original made are kept.
 - Static binaries for the Paper Pro family (`aarch64`) and reMarkable 1 and 2 (`armv7`), with `SHA256SUMS`.
+- Release files carry a build provenance attestation, so `gh attestation verify` shows that this repository's
+  release workflow built them.
 
 ### Known limits
 

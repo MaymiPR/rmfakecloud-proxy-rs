@@ -68,7 +68,12 @@ fn main() -> ExitCode {
             ("setcloud", [url, cert, key]) => setup::setcloud(url, cert, key, &opts),
             ("repair", []) => setup::repair(&opts),
             ("uninstall", []) => setup::uninstall(&opts),
-            ("status", []) => setup::status(),
+            // exit 3 when the system files or certificates need a repair, so a script need not read the line
+            ("status", []) => match setup::status() {
+                Ok(true) => return ExitCode::from(3),
+                Ok(false) => Ok(()),
+                Err(e) => Err(e),
+            },
             ("fixsync", []) => setup::fixsync(),
             ("gencert", []) => setup::gencert(&opts),
             ("version", []) => {

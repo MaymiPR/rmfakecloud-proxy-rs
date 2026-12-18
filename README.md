@@ -21,9 +21,9 @@ interface only when needed, and repairs after an OS update. A Rust rewrite of dd
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/install-dark.svg">
-    <img src="docs/screenshots/install.svg" width="100%"
-      alt="A first install: the files written, the system files changed, restart=needed, then status, every field yes">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/upgrade-dark.svg">
+    <img src="docs/screenshots/upgrade.svg" width="100%"
+      alt="An upgrade from 0.1.0: the dry run, the install with restart=no, then status version=1.0.0, all yes">
   </picture>
 </p>
 
@@ -59,8 +59,8 @@ install over the earlier release. Version 1.0.0 was tried on the maintainer's ow
   never stored. `status` says `certs=renew` two months before they end, and `repair` makes new ones.
 - **Survives OS updates.** `status` says `repair=needed` after an update; `repair` writes the system files back from
   `/home`.
-- **Says what it does.** `--dry-run` lists every file it would write, and the last line of each command is a
-  `restart=` result a script can read.
+- **Made for scripts.** `--dry-run` lists every file it would write; the last line of each command and the status
+  line are stable `key=value` lines, and `status` exits 3 when a repair is needed ([the interface](docs/INTERFACE.md)).
 
 ## Quick start
 
@@ -101,30 +101,25 @@ new certificates.
 says `restart=needed` instead. The address must be `https://`; `--allow-http` accepts `http://`, which sends your
 device token and documents unencrypted.
 
-An upgrade over an earlier release keeps the certificates and the config and restarts only the proxy:
+An upgrade over an earlier release (the picture at the top) keeps the certificates and the config and restarts only
+the proxy. A first install also writes the certificates, `/etc/hosts` and the trust store, and restarts the interface
+once.
+
+After every OS update, run `status` (it exits 3 when it says `repair=needed`). Until `repair` has run the tablet does
+not reach your server, and nothing on the tablet says so.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/upgrade-dark.svg">
-    <img src="docs/screenshots/upgrade.svg" width="100%"
-      alt="An upgrade from 0.1.0: only the binary and version.txt change, restart=no, and status says version=1.0.0">
-  </picture>
-</p>
-
-After every OS update, run `status`. Until `repair` has run the tablet does not reach your server, and nothing on
-the tablet says so. On the tablet, `repair --dry-run` and the proxy's log look like this:
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tablet-dark.svg">
-    <img src="docs/screenshots/tablet.svg" width="100%"
-      alt="On a Paper Pro Move: repair --dry-run finds everything in place, and the log shows BadCertificate lines">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/log-dark.svg">
+    <img src="docs/screenshots/log.svg" width="100%"
+      alt="The proxy's log on a Paper Pro Move: two lines TLS: received fatal alert: BadCertificate from 127.0.0.1">
   </picture>
 </p>
 
 Lines such as `TLS: received fatal alert: BadCertificate` from `127.0.0.1` are normal background: some program on the
 tablet checks certificates with a trust store of its own and refuses the proxy's (the original Go proxy logged the
-same). Under systemd they are logged at debug priority, so `journalctl -u rmfakecloud-proxy -p info` leaves them out.
+same), and so are `error shutting down connection` lines from a client that closes early. Under systemd both are
+logged at debug priority, so `journalctl -u rmfakecloud-proxy -p info` leaves them out.
 
 ## Configuration
 
@@ -147,6 +142,7 @@ upstream: "https://cloud.example.com"
 | Document | For |
 |---|---|
 | [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | Every file it writes, OS updates, going back to the original |
+| [docs/INTERFACE.md](docs/INTERFACE.md) | The lines and exit codes scripts can rely on |
 | [CHANGELOG.md](CHANGELOG.md) | Changes per version |
 | [CLAUDE.md](CLAUDE.md) | The design, and what is proven where |
 

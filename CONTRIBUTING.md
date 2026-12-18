@@ -28,7 +28,7 @@ into `dist/` with `SHA256SUMS`. It needs the two rustup targets and Ubuntu's `gc
 
 ## Releases
 
-A release is a pushed tag that is the version in `Cargo.toml`, for example `1.2.3`. The release workflow builds
+A release is a pushed tag that is v and the version in `Cargo.toml`, for example `v1.2.3`. The release workflow builds
 the binaries and publishes them with `SHA256SUMS`. Only the maintainer pushes tags.
 
 ## Deviations from the standard

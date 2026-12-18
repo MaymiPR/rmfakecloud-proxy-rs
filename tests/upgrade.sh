@@ -26,13 +26,14 @@ kept=$(cd "$dir" && sha256sum ca.crt proxy.crt proxy.bundle.crt proxy.key proxy.
 echo "== this build over it: $want"
 cp "$new" /tmp/rmfakecloud-proxy
 echo "\$ rmfakecloud-proxy install $url --dry-run --no-restart"
-/tmp/rmfakecloud-proxy install "$url" --dry-run --no-restart
+/tmp/rmfakecloud-proxy install "$url" --dry-run --no-restart | tee /tmp/dry
+[ "$(tail -n 1 /tmp/dry)" = "rmfakecloud-proxy installed restart=no dry-run=yes" ] || fail "the dry run's last line"
 echo "\$ rmfakecloud-proxy install $url --no-restart"
 /tmp/rmfakecloud-proxy install "$url" --no-restart | tee /tmp/install
 [ "$(tail -n 1 /tmp/install)" = "rmfakecloud-proxy installed restart=no" ] || fail "the upgrade asks for an interface restart"
 echo '$ rmfakecloud-proxy status'
-"$dir/rmfakecloud-proxy" status | tee /tmp/status
-grep -q "version=$want installed=yes config=yes system=yes certs=ok active=yes repair=no" /tmp/status ||
+"$dir/rmfakecloud-proxy" status | tee /tmp/status   # exits 0: no repair needed (pipefail would stop on 3)
+grep -q "^rmfakecloud-proxy status version=$want installed=yes config=yes system=yes certs=ok active=yes repair=no" /tmp/status ||
     fail "the upgrade is not in place"
 [ "$(cd "$dir" && sha256sum ca.crt proxy.crt proxy.bundle.crt proxy.key proxy.yml)" = "$kept" ] ||
     fail "the upgrade changed the certificates or the config"
@@ -46,6 +47,14 @@ echo | openssl s_client -connect 127.0.0.1:443 -servername my.remarkable.com -CA
     > /tmp/tls 2>/dev/null || true
 grep -q "Verify return code: 0 (ok)" /tmp/tls || { cat /tmp/tls; fail "the proxy's certificate is not trusted"; }
 journalctl -u rmfakecloud-proxy.service -n 2 --no-pager -o cat
+
+# without the hosts block (as after an OS update) status says repair=needed and exits 3
+cp /etc/hosts /tmp/hosts.saved
+sed -i '/# rmfake_start/,/# rmfake_end/d' /etc/hosts
+rc=0; "$dir/rmfakecloud-proxy" status > /tmp/status || rc=$?
+cp /tmp/hosts.saved /etc/hosts
+[ "$rc" = 3 ] || fail "status exited $rc with a repair needed, not 3"
+grep -q " repair=needed$" /tmp/status || fail "status does not say repair=needed: $(cat /tmp/status)"
 
 echo '$ rmfakecloud-proxy uninstall --dry-run --no-restart'
 "$dir/rmfakecloud-proxy" uninstall --dry-run --no-restart

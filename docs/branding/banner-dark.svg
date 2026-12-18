@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="rmfakecloud-proxy-rs: point your reMarkable at your own cloud">
+  <g transform="translate(544 20) scale(2)" fill="none"><rect x="19" y="7" width="58" height="82" rx="11" stroke="#7c9bff" stroke-width="5"/><rect x="35" y="44" width="26" height="22" rx="3" fill="#7c9bff"/><path d="M40 44 V37 a8 8 0 0 1 16 0 V44" stroke="#7c9bff" stroke-width="4.5"/></g>
+  <g font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">
+    <text x="640" y="290" font-size="84" font-weight="700" fill="#7c9bff" letter-spacing="1">rmfakecloud-proxy-rs</text>
+    <text x="640" y="338" font-size="28" fill="#e6edf3">Point your reMarkable at your own cloud</text>
+    <text x="640" y="392" font-size="20" fill="#8b949e" letter-spacing="1">TLS proxy   ·   Installer   ·   Paper Pro, reMarkable 1 and 2   ·   Open source</text>
+  </g>
+</svg>

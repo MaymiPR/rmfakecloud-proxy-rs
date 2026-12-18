@@ -1,4 +1,4 @@
-# Lint: the repository's text, workflows and scripts. Markdown (markdownlint-cli2 0.24.1, config
+# Lint: the repository's text, workflows and scripts. Committed secrets and machine details (scripts/check_secrets.sh). Markdown (markdownlint-cli2 0.24.1, config
 # .markdownlint-cli2.yaml), YAML (yamllint 1.38.0, config .yamllint.yaml), the workflows (actionlint 1.7.12 with
 # shellcheck) and the shell scripts (shellcheck 0.12.0, the version scripts/check.sh compares with). A warning fails.
 # Trigger: pull requests, and by hand. Runner: one ubuntu-24.04 job, Python 3.12.
@@ -33,6 +33,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: "3.12"
+
+      - name: Nothing secret or personal is committed
+        run: scripts/check_secrets.sh
 
       - name: Markdown
         run: npx --yes markdownlint-cli2@0.24.1

@@ -533,13 +533,14 @@ mod tests {
         let ops = system_ops(CA, Some(OLD));
         let changed = apply(&root, &ops, true).unwrap();
         assert_eq!(changed, [UNIT, WANTS, HOSTS_FILE, LOCAL_CA, LOCAL_CA_LINK, TRUST_BUNDLE]);
-        assert!(interface_must_restart(&changed));
+        let both = |c: &Vec<String>| crate::persist::Outcome { lasting: c.clone(), running: c.clone() };
+        assert!(interface_must_restart(&both(&changed)));
         let bundle = fs::read_to_string(root.join("etc/ssl/certs/ca-certificates.crt")).unwrap();
         assert_eq!(pem_bodies(&bundle), ["Q0FDQQ=="], "the old authority leaves, the new one comes");
         assert!(has_hosts_block(&fs::read_to_string(root.join("etc/hosts")).unwrap()));
         // again: nothing changes, so the interface is not restarted
         let again = apply(&root, &system_ops(CA, Some(CA)), true).unwrap();
-        assert!(again.is_empty() && !interface_must_restart(&again));
+        assert!(again.is_empty() && !interface_must_restart(&both(&again)));
         let removed = apply(&root, &removal_ops(Some(CA)), true).unwrap();
         assert_eq!(removed, [WANTS, UNIT, HOSTS_FILE, LOCAL_CA_LINK, LOCAL_CA, TRUST_BUNDLE]);
         assert_eq!(fs::read_to_string(root.join("etc/hosts")).unwrap(), "127.0.0.1 localhost\n");

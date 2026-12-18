@@ -21,9 +21,9 @@ interface only when needed, and repairs after an OS update. A Rust rewrite of dd
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/upgrade-dark.svg">
-    <img src="docs/screenshots/upgrade.svg" width="100%"
-      alt="An upgrade from 0.1.0: the dry run, the install with restart=no, then status version=1.0.0, all yes">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.svg">
+    <img src="docs/screenshots/hero.svg" width="100%"
+      alt="On a Paper Pro Move: an upgrade from 0.1.0, restart=no, then status version=1.0.0, all yes">
   </picture>
 </p>
 
@@ -33,8 +33,9 @@ server, for example [rmfakecloud-rs](https://github.com/MaymiPR/rmfakecloud-rs) 
 [rmfakecloud](https://github.com/ddvk/rmfakecloud).
 
 > **Tested on a Paper Pro Move, firmware 3.29.1** (2026-12-18): installed over the original Go proxy, sync works both
-> ways before and after a reboot, and the tablet accepts the proxy's certificates. Not yet tested: other models, and
-> `repair` after a real OS update.
+> ways before and after a reboot, the tablet accepts the proxy's certificates, and 1.0.0 installed over 0.1.0 kept them
+> without restarting the interface. Not yet tested: other models, `repair` after a real OS update, and the retry that
+> makes the root partition read-only again after a system file is written (an upgrade writes none).
 
 rmfakecloud-proxy-rs is an independent project. It is not affiliated with, endorsed by or sponsored by reMarkable AS.
 reMarkable is their name and only says which tablets the tool works with. Pointing a reMarkable at your own server

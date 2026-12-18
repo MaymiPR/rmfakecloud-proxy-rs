@@ -157,7 +157,9 @@ these files; `/home` still has everything, and `repair` puts them back.
   the partition itself read-only again ("Resource busy": the running `/etc` overlay still held the files it had
   replaced); `/` stayed read-only for every program and was read-only after the reboot. Since then the tool drops
   those cached entries and tries again (`persist::read_only_again`); CI reproduces the refusal and checks the
-  partition's own flag (`tests/overlay.sh`). Unproven: that retry on the tablet, and `repair` after a real OS update.
+  partition's own flag (`tests/overlay.sh`). On 2026-12-18 1.0.0 was also installed over 0.1.0 on the tablet; an
+  upgrade writes no system file, so it did not exercise that retry. Unproven: that retry on the tablet, and `repair`
+  after a real OS update.
 
 ### CI and testing
 

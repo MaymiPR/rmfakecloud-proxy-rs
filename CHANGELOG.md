@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-18
+
 ### Added
 
 - The proxy: TLS on `127.0.0.1:443` for the reMarkable cloud's names (HTTP/1.1 and HTTP/2), every request passed on
@@ -33,7 +35,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Known limits
 
-- Tested in CI on mounts shaped like the tablet's, with a full round trip through the proxy; the first test on a
-  tablet (Paper Pro Move, OS 3.29) is next.
+- Tested on a Paper Pro Move (OS 3.29.1): installed over the original Go proxy, sync both ways before and after a
+  reboot, and 1.0.0 installed over 0.1.0. Not yet tested: other models, `repair` after a real OS update, and the retry
+  that makes the root partition read-only again on a tablet (CI covers it on mounts shaped like the tablet's).
 - Certificates the original made (RSA, without name limits) are replaced on the first install, which changes the
   trusted authority and so restarts the interface once.

@@ -17,7 +17,6 @@ hyper-util = { version = "0.1.16", features = ["tokio", "server-auto", "client-l
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
 rustls = { version = "0.23.31", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-native-certs = "0.8"
-rustls-pki-types = { version = "1.12", features = ["std"] }
 time = "0.3"
 tokio = { version = "1.47", features = ["rt", "net", "macros", "io-util", "signal", "time"] }
 tokio-rustls = { version = "0.26.2", default-features = false, features = ["ring", "tls12"] }

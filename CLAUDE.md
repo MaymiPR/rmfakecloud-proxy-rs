@@ -99,20 +99,19 @@ One static binary, `rmfakecloud-proxy`, that is both the proxy and its installer
   original's unit file keeps working with this binary in its place.
 - `install <url> [client-cert client-key] [--dry-run] [--no-restart] [--allow-http]`: copies itself to
   `/home/root/rmfakecloud/rmfakecloud-proxy`; writes `/home/root/rmfakecloud/proxy.yml`; keeps certificates that are
-  there and still good (see the security rules above), else makes new ones with rcgen; writes the unit (`ExecStart`
-  with `-c proxy.yml`, which the original also reads), its enable link, the hosts block, the CA file, the `ca.pem`
-  link and the CA in the trust bundle (appended, not a full `update-ca-certificates` run); `daemon-reload` and restarts
-  the proxy. The interface restarts only when the hosts block or the trust bundle changed (lastingly or in the running
-  system), and
-  then: stop, the synced-flag rewrite, `reset-failed`, start through `/home/root/xovi/start` when it is there, else
-  `systemctl start xochitl`. `--no-restart` leaves that to the caller (the dispatcher holds its own guard around
-  restarts) and prints `restart=needed` plus a `fixsync` command for the stopped interface.
+  there and still good (see the security rules above), else makes new ones with rcgen; writes the unit (`ExecStart` with
+  `-c proxy.yml`, which the original also reads), its enable link, the hosts block, the CA file, the `ca.pem` link and
+  the CA in the trust bundle (appended, not a full `update-ca-certificates` run); `daemon-reload` and restarts the
+  proxy. The interface restarts only when the hosts block or the trust bundle changed (lastingly or in the running
+  system), and then: stop, the synced-flag rewrite, `reset-failed`, start through `/home/root/xovi/start` when it is
+  there, else `systemctl start xochitl`. `--no-restart` leaves that to the caller (the dispatcher holds its own guard
+  around restarts) and prints `restart=needed` plus a `fixsync` command for the stopped interface.
 - `setcloud <url>`: the config and unit only, restarts the proxy, never the interface.
 - `repair`: the system files again from what `/home/root/rmfakecloud` holds (`proxy.yml`, else the URL in a unit the
   original wrote); for after an OS update.
-- `uninstall [--dry-run]`: the reverse, the synced-flag rewrite, and deletes `/home/root/rmfakecloud`.
-- `status`: one line, `key=value`, including `repair=needed` when the home files are there and the system files are
-  not.
+- `uninstall [--dry-run] [--no-restart]`: the reverse, the synced-flag rewrite, and deletes `/home/root/rmfakecloud`.
+- `status`: one line, `key=value`, with `repair=needed` (and exit 3) when the home files are there and the system
+  files or the certificates are not right. Every line for scripts is in `docs/INTERFACE.md`.
 - Crates: tokio (current-thread), hyper 1 + hyper-util (server auto h1/h2 with upgrades, legacy client), rustls with
   `ring` (not aws-lc, which needs cmake), tokio-rustls, hyper-rustls, rustls-native-certs plus webpki-roots for the
   upstream, rcgen with `ring`. ring's C code is the only C: CI compiles it with Ubuntu's cross gcc
@@ -150,8 +149,7 @@ these files; `/home` still has everything, and `repair` puts them back.
 - **Read on the tablet, read-only** (Paper Pro Move, OS 3.29.1, kernel 6.12): `/` is `/dev/root` (a plain ext4
   partition, no dm-verity), read-only both as a mount and as a superblock; `/etc` is the overlay above, with shared
   propagation; the drop-in tmpfs is on `/etc/systemd/system/xochitl.service.d`; mount namespaces and
-  `/proc/thread-self` exist. The power button is `event0` (`44440000.bbnsm:pwrkey`). `update.conf` has no
-  `RELEASE_VERSION`, so the OS version comes from `IMG_VERSION` in `/etc/os-release`.
+  `/proc/thread-self` exist.
 - **Proven on the tablet** (Paper Pro Move, OS 3.29.1, 2026-12-18): the root partition becomes writable in the
   private namespace, the files land in both layers, and they are there after a real reboot. That build could not make
   the partition itself read-only again ("Resource busy": the running `/etc` overlay still held the files it had

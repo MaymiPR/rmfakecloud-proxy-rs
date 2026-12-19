@@ -315,7 +315,7 @@ mod elsewhere {
         tablet_only()
     }
     pub fn status() -> Result<bool, String> {
-        Err("this command runs on the tablet (Linux) only".into())
+        tablet_only().map(|()| false)
     }
     pub fn fixsync() -> Result<(), String> {
         tablet_only()
@@ -439,17 +439,13 @@ mod linux {
 
     impl Interface for Xochitl {
         fn stop(&mut self) {
-            let _ = Command::new("systemctl")
-                .args(["stop", "xochitl.service"])
-                .status();
+            let _ = systemctl(&["stop", "xochitl.service"]);
         }
         fn clear_synced(&mut self) -> Result<(), String> {
             fixsync()
         }
         fn reset_failed(&mut self) {
-            let _ = Command::new("systemctl")
-                .args(["reset-failed", "xochitl.service"])
-                .status();
+            let _ = systemctl(&["reset-failed", "xochitl.service"]);
         }
         fn start_with_mods(&mut self) -> Option<Result<(), String>> {
             if !Path::new(XOVI_START).exists() {
@@ -595,7 +591,7 @@ mod linux {
         if o.dry {
             println!("would run: systemctl stop {UNIT_NAME}");
         } else {
-            let _ = Command::new("systemctl").args(["stop", UNIT_NAME]).status();
+            let _ = systemctl(&["stop", UNIT_NAME]);
         }
         let out = persist::change(&removal_ops(ca.as_deref()), !o.dry)
             .map_err(|e| format!("the system files: {e}"))?;

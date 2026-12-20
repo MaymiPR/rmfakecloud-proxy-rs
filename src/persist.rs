@@ -29,7 +29,7 @@ pub enum Op<'a> {
     /// The path does not exist.
     Remove { path: &'a str },
     /// The file holds what `edit` makes of its current text (an empty text for a missing file); a result that is
-    /// empty while the file is missing leaves it missing. (The same module serves xovi-tripletap-rs, which only puts,
+    /// empty while the file is missing leaves it missing. (The same module serves rmTripletap, which only puts,
     /// links and removes files.)
     Edit {
         path: &'a str,

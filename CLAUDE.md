@@ -32,7 +32,7 @@ scripts/build.sh   the static aarch64 and armv7 binaries into dist/, with SHA256
 
 Built: `src/config.rs` (the original's flags and YAML file, the upstream and path joining), `src/serve.rs` (the
 proxy), `src/certs.rs` (the authority and server certificate), `src/system.rs` (the hosts block, the trust bundle,
-the unit), `src/setup.rs` (the commands), `src/persist.rs` (lasting writes, the same module as xovi-tripletap-rs's).
+the unit), `src/setup.rs` (the commands), `src/persist.rs` (lasting writes, the same module as rmTripletap's).
 Proven in CI: the unit tests (among them a full round trip through the proxy over HTTP/1.1, HTTP/2 and an upgrade),
 and the lasting writes on real mounts shaped like the tablet's (`tests/overlay.sh`, as root). Run on a Paper Pro
 Move (OS 3.29.1) on 2026-12-18: install over the Go proxy, sync both ways, a reboot.
